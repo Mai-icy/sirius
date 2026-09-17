@@ -225,7 +225,7 @@ std::unique_ptr<cudf::column> make_avg_column(const cudf::column_view& sum_view,
   auto count_value = cudf::reduce(
     count_view, *sum_agg, cudf::data_type(cudf::type_id::INT64), stream, memory_resource);
 
-  auto const count_host = scalar_cast<cudf::numeric_scalar<int64_t>>(*count_value).value();
+  auto const count_host = scalar_cast<cudf::numeric_scalar<int64_t>>(*count_value).value(stream);
 
   // Step 1: Extract the sum value as long double, regardless of the source type.
   // The sum column type may differ from the return type (e.g., sum is DECIMAL64 but
@@ -255,16 +255,16 @@ std::unique_ptr<cudf::column> make_avg_column(const cudf::column_view& sum_view,
   } else {
     switch (sum_type.id()) {
       case cudf::type_id::FLOAT32:
-        sum_host = scalar_cast<cudf::numeric_scalar<float>>(*sum_value).value();
+        sum_host = scalar_cast<cudf::numeric_scalar<float>>(*sum_value).value(stream);
         break;
       case cudf::type_id::FLOAT64:
-        sum_host = scalar_cast<cudf::numeric_scalar<double>>(*sum_value).value();
+        sum_host = scalar_cast<cudf::numeric_scalar<double>>(*sum_value).value(stream);
         break;
       case cudf::type_id::INT32:
-        sum_host = scalar_cast<cudf::numeric_scalar<int32_t>>(*sum_value).value();
+        sum_host = scalar_cast<cudf::numeric_scalar<int32_t>>(*sum_value).value(stream);
         break;
       case cudf::type_id::INT64:
-        sum_host = scalar_cast<cudf::numeric_scalar<int64_t>>(*sum_value).value();
+        sum_host = scalar_cast<cudf::numeric_scalar<int64_t>>(*sum_value).value(stream);
         break;
       default: throw not_implemented_exception("AVG: unsupported sum column type");
     }
