@@ -1,0 +1,56 @@
+src/exec/stream_bind_catalog.hpp
+  s_4a71ccb2e8688c::t_024302bc53f97f 35-36,49-51
+test/cpp/exec/test_sirius_ffi_arrow.cpp
+  s_4a71ccb2e8688c::t_c63458653d051a 18-20,35,37-42,44-52,58-59,62-64,66-68,71-74,106-109,124-125,132-133,139-142,151-153,169-171,174-179,181-182,184-185,197-198,201-206,209,214-216
+  s_4a71ccb2e8688c::t_a2fe1a5ab64a4a 172-173,180,183,186-194,210-211
+  s_4a71ccb2e8688c::t_572424501ebba1 1-17,21-34,36,43,53-57,60-61,65,69-70,75-105,110-123,126-131,134-138,143-150,154-168,195-196,199-200,207-208,212-213,217-220
+src/exec/external_arrow_binding.hpp
+  s_4a71ccb2e8688c::t_024302bc53f97f 1-16
+cmake/sirius-tests.cmake
+  s_4a71ccb2e8688c::t_c63458653d051a 87-96,98-105
+  s_4a71ccb2e8688c::t_572424501ebba1 86,97,106
+src/op/scan/arrow/arrow_batch_producer.cpp
+  s_4a71ccb2e8688c::t_0e11f4b157b7db 99-105,108,110
+include/sirius/ffi.hpp
+  s_4a71ccb2e8688c::t_c63458653d051a 54,69,171-172
+  s_4a71ccb2e8688c::t_024302bc53f97f 33,35,48-53,55-68,70-78,164-170
+  s_4a71ccb2e8688c::t_73cffd3d0b91aa 173
+src/planner/sirius_plan_get.cpp
+  s_4a71ccb2e8688c::t_cdb2aa4326b38e 464
+  s_4a71ccb2e8688c::t_c63458653d051a 44,53,461-463,465-468,472,475-476,480,484-490,509-510
+  s_4a71ccb2e8688c::t_217ac2d2a66113 41,477-479,481-483,495-508,511
+  s_4a71ccb2e8688c::t_024302bc53f97f 38,49,438-439,454-460,469-471,473-474,491-494,512-513
+cmake/sirius-test-sources.cmake
+  s_4a71ccb2e8688c::t_572424501ebba1 3
+cmake/sirius-substrait.cmake
+  s_4a71ccb2e8688c::t_c63458653d051a 10-21,25-29
+  s_4a71ccb2e8688c::t_3ede1583c16b29 22-24,30,32,36
+  s_4a71ccb2e8688c::t_8832c7c66b4d0e 9,31
+test/cpp/scan/test_arrow_import_driver.cpp
+  s_4a71ccb2e8688c::t_3ede1583c16b29 463-466
+src/exec/stream_bind_catalog.cpp
+  s_4a71ccb2e8688c::t_024302bc53f97f 30,33
+src/sirius_ffi.cpp
+  s_4a71ccb2e8688c::t_12d35d1292586d 38,72,658,661-669,673-674,680-682,685-690,692-693,696,701,706,709-711,713,715-716,718-719,721-722,724-729,732-741,746-750,752-753,755-757,759-761,764-785,790-791,796,800-804,807-809
+  s_4a71ccb2e8688c::t_9d026e407a5ab4 675-679,691,707-708,751
+  s_4a71ccb2e8688c::t_c63458653d051a 20-22,659-660,670-672,683-684,694-695,697-700,702-705,712,714,717,720,723,730-731,742-745,754,758,762-763,786-789,792-795,797-799,805-806
+  s_4a71ccb2e8688c::t_c7b84041d0ed60 810-813
+patches/substrait-host-compat.patch
+  s_4a71ccb2e8688c::t_7a743c9d8ebb66 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4d1805a908f83424522ef7b7a0cd9b6d746eec59",
+  "prompts": {},
+  "sessions": {
+    "s_4a71ccb2e8688c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a161b6-4a3a-7390-88ab-45e6d8a0a4ae",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
