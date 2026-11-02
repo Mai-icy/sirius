@@ -32,6 +32,8 @@
 
 namespace sirius::exec {
 
+struct external_arrow_binding;
+
 /// Schema + provenance for one input stream. Caller-supplied; never inferred.
 struct stream_input_binding {
   std::vector<std::string> names;
@@ -44,6 +46,9 @@ struct stream_input_binding {
 
   /// Reported to the optimizer as the scan's cardinality. nullopt keeps DuckDB's default of 1.
   std::optional<std::uint64_t> estimated_rows;
+  // Mutually exclusive with an inter-fragment repository. Only the trusted
+  // embedding API can publish a host input; the SQL marker cannot create one.
+  std::shared_ptr<external_arrow_binding> arrow;
 };
 
 /// Per-connection declared input streams. ClientContextState so DuckDB bind can resolve schema

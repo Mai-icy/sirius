@@ -1,0 +1,36 @@
+--- from_substrait.cpp
++++ from_substrait.cpp
+@@ -549,6 +549,12 @@
+ 	case substrait::JoinRel::JoinType::JoinRel_JoinType_JOIN_TYPE_LEFT_SINGLE:
+ 		djointype = JoinType::SINGLE;
+ 		break;
++	case substrait::JoinRel::JoinType::JoinRel_JoinType_JOIN_TYPE_LEFT_ANTI:
++		djointype = JoinType::ANTI;
++		break;
++	case substrait::JoinRel::JoinType::JoinRel_JoinType_JOIN_TYPE_RIGHT_ANTI:
++		djointype = JoinType::RIGHT_ANTI;
++		break;
+ 	case substrait::JoinRel::JoinType::JoinRel_JoinType_JOIN_TYPE_LEFT_SEMI:
+ 		djointype = JoinType::SEMI;
+ 		break;
+@@ -585,7 +591,18 @@
+ shared_ptr<Relation> SubstraitToDuckDB::TransformFetchOp(const substrait::Rel &sop,
+                                                          const google::protobuf::RepeatedPtrField<std::string> *names) {
+ 	auto &slimit = sop.fetch();
+-	idx_t limit = slimit.count() == -1 ? NumericLimits<idx_t>::Maximum() : slimit.count();
+-	idx_t offset = slimit.offset();
++	auto constant = [](const substrait::Expression &expr) -> int64_t {
++		if (!expr.has_literal() || !expr.literal().has_i64()) {
++			throw NotImplementedException("Substrait fetch requires an i64 literal");
++		}
++		return expr.literal().i64();
++	};
++	auto count = slimit.has_count_expr() ? constant(slimit.count_expr()) : slimit.count();
++	auto skip = slimit.has_offset_expr() ? constant(slimit.offset_expr()) : slimit.offset();
++	if (count < -1 || skip < 0) {
++		throw InvalidInputException("Invalid Substrait fetch count or offset");
++	}
++	idx_t limit = count == -1 ? NumericLimits<idx_t>::Maximum() : idx_t(count);
++	idx_t offset = idx_t(skip);
+ 	return make_shared_ptr<LimitRelation>(TransformOp(slimit.input(), names), limit, offset);
+ }

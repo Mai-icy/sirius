@@ -96,12 +96,18 @@ std::shared_ptr<owned_arrow_batch> copy_input(offered_arrow_input const& input,
 {
   auto const& root  = *input.array;
   auto const& types = *program.input_types;
-  auto copy_bytes   = aligned(limits.max_copy_bytes);
+  // Reserve the declared worst case at admission, but allocate only this batch's
+  // validated payload. Small batches must not consume a maximum-size contiguous
+  // host allocation (particularly when several independent scans are active).
+  auto copy_bytes    = copy_size(input, types);
+  auto staging_bytes = arrow_import_staging_bytes(root, types);
+  if (copy_bytes > aligned(limits.max_copy_bytes) || staging_bytes > limits.staging_bytes)
+    throw std::invalid_argument("Arrow copy exceeds declared bound");
   auto storage =
     std::make_shared<copy_owner>(admitted.lifetime,
-                                 admitted.allocator.allocate(add(copy_bytes, limits.staging_bytes)),
+                                 admitted.allocator.allocate(add(copy_bytes, staging_bytes)),
                                  copy_bytes,
-                                 limits.staging_bytes);
+                                 staging_bytes);
   size_t cursor = 0;
   auto alloc    = [&](uint64_t bytes) -> std::byte* {
     auto n = aligned(bytes);

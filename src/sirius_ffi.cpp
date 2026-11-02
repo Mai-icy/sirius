@@ -17,8 +17,9 @@
 // Implementation of sirius/ffi.hpp. This translation unit sees the heavy internal types so
 // consumers (e.g. the Rust bindings) never include sirius_context.hpp.
 
-#include "config.hpp"                                    // duckdb::Config::LOG_*
-#include "core_functions_extension.hpp"                  // duckdb::CoreFunctionsExtension
+#include "config.hpp"                    // duckdb::Config::LOG_*
+#include "core_functions_extension.hpp"  // duckdb::CoreFunctionsExtension
+#include "cudf/cudf_utils.hpp"
 #include "data/sirius_converter_registry.hpp"            // sirius::converter_registry
 #include "duckdb/common/enums/optimizer_type.hpp"        // duckdb::OptimizerType
 #include "duckdb/execution/column_binding_resolver.hpp"  // duckdb::ColumnBindingResolver
@@ -34,6 +35,7 @@
 #include "duckdb/parser/statement/relation_statement.hpp"  // duckdb::RelationStatement
 #include "duckdb/planner/planner.hpp"                      // duckdb::Planner
 #include "exec/arrow_result_stream.hpp"
+#include "exec/external_arrow_binding.hpp"
 #include "exec/stream_bind_catalog.hpp"   // sirius::exec::stream_bind_catalog
 #include "exec/stream_plan_bindings.hpp"  // sirius::exec::register_stream_source_function
 #include "exec/streaming_fragment.hpp"    // sirius::exec::streaming_fragment, fragment_spec
@@ -67,6 +69,7 @@
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 namespace sirius::ffi {
@@ -648,6 +651,162 @@ void Context::execute_substrait(const std::string& plan, std::uintptr_t out_stre
     plan_ms,
     execute_ms);
 
+  sirius::exec::export_arrow_result(
+    std::move(result), *reinterpret_cast<ArrowArrayStream*>(out_stream_addr), kArrowBatchSize);
+}
+
+void Context::execute_substrait_arrow(const std::string& plan,
+                                      std::vector<ArrowInput> inputs,
+                                      std::uintptr_t out_stream_addr)
+{
+  using namespace sirius::op::scan;
+  namespace sm = sirius::scan_manager;
+  if (!out_stream_addr) throw std::invalid_argument("Arrow result stream is null");
+  if (inputs.empty()) throw std::invalid_argument("Arrow execution requires inputs");
+  std::set<std::uint64_t> ids;
+  for (auto const& input : inputs) {
+    if (input.id > INT64_MAX || !ids.insert(input.id).second || input.names.empty() ||
+        input.names.size() != input.types.size() || input.snapshot_identity.empty() ||
+        input.snapshot_identity != inputs.front().snapshot_identity || !input.next ||
+        !input.cancel || input.max_batch_rows <= 0 || input.max_batch_rows > INT32_MAX ||
+        !input.max_batch_bytes || input.max_batch_bytes > (1ULL << 30)) {
+      throw std::invalid_argument("invalid bounded Arrow input declaration");
+    }
+    std::set<std::string> names;
+    for (auto const& name : input.names) {
+      if (name.empty() || !names.insert(name).second)
+        throw std::invalid_argument("Arrow input column names must be nonempty and unique");
+    }
+  }
+  duckdb::unique_ptr<duckdb::QueryResult> result;
+  in_transaction(impl_->conn_mutex, *impl_->conn, [&] {
+    auto& client  = *impl_->conn->context;
+    auto catalog  = sirius::exec::catalog_for(client);
+    auto snapshot = impl_->capture_object_store();
+    struct input_scope {
+      std::vector<ArrowInput>& inputs;
+      duckdb::shared_ptr<sirius::exec::stream_bind_catalog> catalog;
+      std::vector<std::shared_ptr<sirius::exec::external_arrow_binding>> bindings;
+      std::vector<std::thread> workers;
+      std::vector<std::uint64_t> declared;
+      ~input_scope()
+      {
+        for (auto& binding : bindings)
+          binding->producer->cancel();
+        for (auto& input : inputs) {
+          try {
+            input.cancel();
+          } catch (...) {
+          }
+        }
+        for (auto& worker : workers)
+          if (worker.joinable()) worker.join();
+        for (auto id : declared)
+          catalog->erase(id);
+      }
+    } scope{inputs, catalog, {}, {}, {}};
+    scope.declared.reserve(inputs.size());
+    std::vector<sm::scan_envelope> envelopes;
+    for (auto const& input : inputs) {
+      if (catalog->contains(input.id)) throw std::invalid_argument("Arrow input id is in use");
+      auto bound      = std::make_shared<sirius::exec::external_arrow_binding>();
+      bound->snapshot = std::make_shared<std::string const>(input.snapshot_identity);
+      auto& program   = bound->program;
+      // The queue validates schema only. The trusted scan factory replaces
+      // these ingress-local ids with the actual query scan contract.
+      program.contract   = input.id + 1;
+      program.generation = 1;
+      sirius::exec::stream_input_binding binding;
+      binding.names          = input.names;
+      binding.estimated_rows = input.estimated_rows;
+      for (auto const& name : input.types) {
+        auto type     = duckdb::TransformStringToLogicalType(name, client);
+        auto physical = sirius::get_cudf_type(type);
+        if (!physical || cudf::is_nested(*physical))
+          throw std::invalid_argument("unsupported external Arrow type: " + name);
+        int precision = 0;
+        if (type.id() == duckdb::LogicalTypeId::DECIMAL) {
+          precision = duckdb::DecimalType::GetWidth(type);
+          physical =
+            cudf::data_type{cudf::type_id::DECIMAL128, -duckdb::DecimalType::GetScale(type)};
+        }
+        program.output_types.push_back(*physical);
+        program.decimal_precisions.push_back(precision);
+        binding.types.push_back(sirius::from_duckdb(type));
+      }
+      program.input_types = program.output_types;
+      // Independent limits cover the foreign backing, admitted copy and host
+      // normalization. These are reserved together across every input source.
+      bound->producer = std::make_shared<arrow_push_queue>(
+        program,
+        arrow_push_limits{input.max_batch_rows,
+                          input.max_batch_bytes,
+                          input.max_batch_bytes,
+                          input.max_batch_bytes},
+        [](std::exception_ptr) {});  // next() propagates the stored failure to the engine.
+      envelopes.push_back(arrow_preparation_envelope(*bound->producer));
+      binding.arrow = bound;
+      scope.bindings.push_back(bound);
+      catalog->declare(input.id, std::move(binding));
+      scope.declared.push_back(input.id);
+    }
+    auto& manager = impl_->context->get_memory_manager();
+    auto spaces   = manager.get_memory_spaces_for_tier(cucascade::memory::Tier::HOST);
+    if (spaces.empty()) throw std::runtime_error("Arrow execution requires a HOST memory space");
+    sm::host_reservation_provider provider(
+      manager, std::make_shared<decltype(impl_->context)>(impl_->context));
+    auto ledger   = std::make_unique<sm::preparation_ledger>(provider);
+    auto decision = ledger->admit(envelopes, spaces.front()->get_id(), inputs.size());
+    if (!decision.deferred) throw std::runtime_error("Arrow statement host admission refused");
+    auto admission = std::make_shared<sm::preparation_admission>(std::move(ledger), decision);
+    for (auto& binding : scope.bindings)
+      binding->admission = admission;
+    for (auto const& input : inputs) {
+      auto sql = "CREATE OR REPLACE VIEW main.sirius_stream_" + std::to_string(input.id) +
+                 " AS SELECT * FROM sirius_stream_source(" + std::to_string(input.id) + ")";
+      auto response = impl_->conn->Query(sql);
+      if (response->HasError()) response->ThrowError();
+    }
+    sirius::exec::fragment_spec spec;
+    spec.plan_source = [&](duckdb::ClientContext&) {
+      return lower_substrait(*impl_->conn, plan, *snapshot);
+    };
+    sirius::exec::streaming_fragment fragment(client, std::move(spec));
+    fragment.build();
+    for (auto const& binding : scope.bindings) {
+      if (!binding->used) throw std::invalid_argument("plan does not read a declared Arrow input");
+    }
+    // Start after all semantic/planning checks. Producers may block on their
+    // one-slot queues without holding the execution thread or its query slot.
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+      scope.workers.emplace_back([&, i, producer = scope.bindings[i]->producer] {
+        try {
+          while (true) {
+            auto batch = inputs[i].next();
+            if (!batch.owner) {
+              producer->finish();
+              break;
+            }
+            if (!producer->offer({reinterpret_cast<ArrowSchema const*>(batch.schema),
+                                  reinterpret_cast<ArrowArray const*>(batch.array),
+                                  batch.owner,
+                                  batch.retained_bytes,
+                                  {}}))
+              break;
+          }
+        } catch (...) {
+          producer->fail(std::current_exception());
+        }
+      });
+    }
+    fragment.run();
+    result = fragment.take_result();
+    for (auto const& input : inputs) {
+      auto response =
+        impl_->conn->Query("DROP VIEW main.sirius_stream_" + std::to_string(input.id));
+      if (response->HasError()) response->ThrowError();
+    }
+  });
   sirius::exec::export_arrow_result(
     std::move(result), *reinterpret_cast<ArrowArrayStream*>(out_stream_addr), kArrowBatchSize);
 }

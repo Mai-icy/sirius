@@ -35,17 +35,22 @@
 #include "duckdb/storage/storage_manager.hpp"
 #include "duckdb/transaction/duck_transaction.hpp"
 #include "duckdb/transaction/local_storage.hpp"
+#include "exec/external_arrow_binding.hpp"
 #include "exec/stream_bind_catalog.hpp"
 #include "exec/stream_plan_bindings.hpp"
+#include "expression/ast/cast.hpp"
 #include "expression/ast/from_duckdb.hpp"
 #include "expression/ast/node.hpp"
+#include "expression/ast/reference.hpp"
 #include "helper/numeric_narrowing.hpp"
 #include "helper/type_conversions.hpp"
 #include "io/uri_parser.hpp"
 #include "log/logging.hpp"
+#include "op/scan/arrow/arrow_import_ingestible.hpp"
 #include "op/scan/duckdb_mvcc_visibility.hpp"
 #include "op/scan/iceberg_metadata_connection.hpp"
 #include "op/scan/iceberg_metadata_reader.hpp"
+#include "op/scan/sirius_gpu_scan_operator.hpp"
 #include "op/sirius_physical_filter.hpp"
 #include "op/sirius_physical_table_scan.hpp"
 #include "planner/connector_registry.hpp"
@@ -430,7 +435,8 @@ sirius_physical_plan_generator::create_streaming_source_plan(duckdb::LogicalGet&
   sirius::op::scan::column_requirements columns;
   columns.column_ids = op.GetColumnIds();
   sirius::op::scan::materializer_contract_identity materializer{
-    sirius::op::scan::materializer_kind::stream, "sirius.stream.v1"};
+    sirius::op::scan::materializer_kind::stream,
+    binding.arrow ? "arrow_host_flat_v1" : "sirius.stream.v1"};
   auto const contract_id =
     sirius::op::scan::allocate_scan_contract(*read_views,
                                              contract_provenance.window_id,
@@ -445,6 +451,66 @@ sirius_physical_plan_generator::create_streaming_source_plan(duckdb::LogicalGet&
   sirius::op::scan::certification_result stream_result;
   stream_result.verdict = sirius::op::scan::eligibility_verdict::supported;
   read_views->record_verdict(contract_id, stream_result);
+  if (binding.arrow) {
+    auto& external = *binding.arrow;
+    if (external.used) {
+      throw duckdb::InvalidInputException(
+        "Arrow source read more than once; declare a separate reader for each scan occurrence");
+    }
+    sirius::op::scan::arrow_import_binding imported;
+    imported.program            = external.program;
+    imported.program.contract   = contract_id;
+    auto const& contract        = read_views->entry(contract_id);
+    imported.program.generation = contract.window_id.value_or(contract.finalize_generation);
+    imported.read_identity      = external.snapshot;
+    imported.profiles           = read_views->profiles;
+    imported.display_name       = "external_arrow_" + std::to_string(bind->stream_id);
+    imported.column_names       = binding.names;
+    imported.output_columns.resize(binding.types.size());
+    std::iota(imported.output_columns.begin(), imported.output_columns.end(), 0);
+    imported.admission = external.admission;
+    auto ingestible    = std::make_shared<sirius::op::scan::arrow_import_ingestible>(
+      std::move(imported), external.producer);
+    read_views->bind_split_validator(contract_id, ingestible->materializer().validator);
+    auto sirius_ctx        = context.registered_state->Get<duckdb::SiriusContext>("sirius_state");
+    auto source_types      = binding.types;
+    bool normalize_decimal = false;
+    for (auto& type : source_types) {
+      if (type.is_decimal() && type.decimal_precision() <= 18) {
+        type              = sirius::logical_type::make_decimal(38, type.decimal_scale());
+        normalize_decimal = true;
+      }
+    }
+    auto source =
+      duckdb::make_uniq<sirius::op::scan::sirius_gpu_scan_operator>(source_types,
+                                                                    op.EstimateCardinality(context),
+                                                                    ingestible,
+                                                                    contract_id,
+                                                                    sirius_ctx.get(),
+                                                                    read_views);
+    // Arrow decimal128 is retained exactly even when the SQL precision could
+    // use a narrower carrier. The planner propagates this physical schema.
+    source->set_physical_types(external.program.output_types);
+    external.used = true;
+    if (normalize_decimal) {
+      // Arrow transports decimals as 128-bit values. Normalize to the engine's
+      // SQL carrier in an explicit GPU projection before predicates, joins or
+      // arithmetic can mix them with native-width decimal constants.
+      duckdb::vector<std::unique_ptr<sirius::ast::node>> expressions;
+      for (size_t i = 0; i < binding.types.size(); ++i) {
+        auto expression = std::make_unique<sirius::ast::node>(
+          sirius::ast::reference{static_cast<uint32_t>(i), source_types[i]});
+        if (source_types[i] != binding.types[i]) {
+          expression = std::make_unique<sirius::ast::node>(
+            sirius::ast::cast{std::move(expression), binding.types[i]});
+        }
+        expressions.push_back(std::move(expression));
+      }
+      return push_projection(
+        std::move(source), binding.types, std::move(expressions), op.EstimateCardinality(context));
+    }
+    return source;
+  }
   auto source =
     duckdb::make_uniq<sirius::op::sirius_physical_streaming_source>(binding.types,
                                                                     op.EstimateCardinality(context),

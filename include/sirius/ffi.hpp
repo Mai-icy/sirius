@@ -30,7 +30,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,6 +44,37 @@
 namespace sirius::ffi {
 
 class Fragment;
+
+/// An immutable Arrow C Data record batch supplied by a host database. Pointers
+/// address ArrowSchema / ArrowArray; owner retains their complete backing and
+/// must be releasable on any thread. Metadata must be absent in this first API.
+/// An empty owner denotes end of input (a zero-row batch is still a batch).
+struct ArrowBatch {
+  std::uintptr_t schema = 0;
+  std::uintptr_t array  = 0;
+  std::shared_ptr<void> owner;
+  std::uint64_t retained_bytes = 0;
+};
+
+/// A single-use, snapshot-bound input. The host must keep its read transaction
+/// alive through execution and supply only rows visible to that transaction.
+/// Sirius does not interpret or refresh snapshot_identity. Each scan occurrence,
+/// including both sides of a self join, needs a distinct id and reader.
+struct ArrowInput {
+  std::uint64_t id = 0;
+  std::vector<std::string> names;
+  std::vector<std::string> types;
+  std::string snapshot_identity;
+  std::optional<std::uint64_t> estimated_rows;
+  std::int64_t max_batch_rows   = 65536;
+  std::uint64_t max_batch_bytes = 16 * 1024 * 1024;
+  /// Called serially on a dedicated producer thread, after planning succeeds.
+  /// The reader must be transferable to that thread; no engine locks are held.
+  std::function<ArrowBatch()> next;
+  /// Thread-neutral, nonthrowing interrupt: must unblock a pending next().
+  /// Called on success and failure, before joining the producer thread.
+  std::function<void()> cancel;
+};
 
 /// Wire transport of an object-store snapshot. `kRdma` requires a build that registers an
 /// S3-over-RDMA backend and is refused otherwise.
@@ -127,6 +160,16 @@ class SIRIUS_FFI_EXPORT Context {
   /// translation or execution failure. The stream keeps the database context alive until
   /// released; its last release can tear down the engine on the releasing thread.
   void execute_substrait(const std::string& plan, std::uintptr_t out_stream_addr);
+
+  /// Execute a full plan over bounded host Arrow inputs. Named-table reads use
+  /// sirius_stream_<id>. No input is stored in a DuckDB table. All inputs share
+  /// a sealed host-memory admission; one batch per input may be offered at once.
+  /// Unused or multiply-read inputs are rejected before next() is invoked.
+  /// Throws on an unsupported plan, physical schema drift, or producer error;
+  /// never reruns a partly consumed source on CPU. Owns inputs until completion.
+  void execute_substrait_arrow(const std::string& plan,
+                               std::vector<ArrowInput> inputs,
+                               std::uintptr_t out_stream_addr);
 
   /// The published snapshot that would serve `uri`: after the key gate below, the one with the
   /// longest `uri_prefix` the URI starts with (scheme compared case-insensitively, the rest

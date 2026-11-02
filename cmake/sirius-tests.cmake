@@ -83,6 +83,27 @@ target_include_directories(
 
 sirius_link_duckdb_extensions(sirius_unittest)
 
+# Small embedding contract regression target, also included in the full suite.
+add_executable(
+  sirius_arrow_embedder_test test/cpp/exec/test_sirius_ffi_arrow.cpp
+                             test/cpp/scan/test_arrow_import_driver.cpp)
+target_include_directories(
+  sirius_arrow_embedder_test BEFORE
+  PRIVATE $<TARGET_PROPERTY:sirius_unittest,INCLUDE_DIRECTORIES>)
+target_link_libraries(
+  sirius_arrow_embedder_test
+  PRIVATE sirius_core duckdb_static ZLIB::ZLIB Catch2::Catch2WithMain
+          ${SIRIUS_CURL_TARGET} ${CMAKE_DL_LIBS})
+sirius_link_duckdb_extensions(sirius_arrow_embedder_test PRIVATE)
+target_link_options(sirius_arrow_embedder_test PRIVATE
+                    "LINKER:--allow-multiple-definition")
+set_target_properties(
+  sirius_arrow_embedder_test
+  PROPERTIES CXX_SCAN_FOR_MODULES OFF
+             CXX_STANDARD 20
+             CXX_STANDARD_REQUIRED ON
+             RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test/cpp")
+
 # A fresh-process helper for NVTX startup tests. A shared test context can cache
 # domain handles and mask first-domain capture bugs.
 add_executable(sirius_nvtx_startup test/telemetry/nvtx_startup.cpp)

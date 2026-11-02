@@ -27,10 +27,10 @@ namespace sirius::exec {
 
 void stream_bind_catalog::declare(stream_id_t id, stream_input_binding binding)
 {
-  if (binding.repository == nullptr) {
+  if (bool(binding.repository) == bool(binding.arrow)) {
     throw sirius::invalid_input_exception("stream_bind_catalog: input stream " +
                                           std::to_string(id) +
-                                          " must be declared with a repository");
+                                          " requires exactly one repository or Arrow source");
   }
   if (binding.names.size() != binding.types.size()) {
     throw sirius::invalid_input_exception(

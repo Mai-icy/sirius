@@ -460,6 +460,10 @@ TEST_CASE("Arrow push queue wakes an empty source and copies through admitted ba
   auto input = h.next();
   REQUIRE(submitting.wait_for(5s) == std::future_status::ready);
   CHECK(submitting.get());
+  // Admission still covers the declared maximum, but tiny payloads must not
+  // allocate both maximum-size copy and staging arenas.
+  CHECK(h.backing.seen->allocated_bytes > 0);
+  CHECK(h.backing.seen->allocated_bytes < 8192);
   owner->values[0] = 999;
   auto manager     = sirius::test::operator_utils::initialize_memory_manager();
   auto* space      = manager->get_memory_space(cucascade::memory::Tier::GPU, 0);
