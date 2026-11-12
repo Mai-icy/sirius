@@ -1,0 +1,31 @@
+cmake/sirius-substrait.cmake
+  s_5f12a1d5d16996::t_aa53f13074bc48 12
+include/sirius/ffi.hpp
+  s_5f12a1d5d16996::t_bce9a6bf97ec84 42-43,170
+src/exec/context_access.hpp
+  s_5f12a1d5d16996::t_79e304e5ff2cd3 3-4,6,8-19
+src/exec/stream_bind_catalog.cpp
+  s_5f12a1d5d16996::t_b5aef164666aac 30-31,34
+src/exec/stream_bind_catalog.hpp
+  s_5f12a1d5d16996::t_6e92d5498d7156 25,34-35,37,51-57,68
+src/planner/sirius_plan_get.cpp
+  s_5f12a1d5d16996::t_786b3833dc3111 413,428-430
+src/sirius_ffi.cpp
+  s_5f12a1d5d16996::t_3006b2f17bb392 20-21,36,961-974
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6609a7f80f51f8019fea9c26ab66e613274e6639",
+  "prompts": {},
+  "sessions": {
+    "s_5f12a1d5d16996": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19b6c-61ae-7041-936e-1583c2699c92",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
