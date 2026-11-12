@@ -1,0 +1,87 @@
+test/cpp/scan/test_native_seekdb_metadata.cpp
+  s_5f12a1d5d16996::t_0dd754112efa60 150-163
+  s_5f12a1d5d16996::t_bc97a23cc16c27 1-16,53-149,164-194
+  s_5f12a1d5d16996::t_203d5b2f0a4ffa 17-52
+src/sirius_ffi.cpp
+  s_94aca69f18e275::t_752ee5fea6a50e 527-534,536-537,541-543
+  s_94aca69f18e275::t_4d8b88ebbdc65f 538-540
+  s_5f12a1d5d16996::t_5988847e41c84b 20-23,449-454,843-847,850-854,862-869,871,874-881,883-886,889-890,893,899,913-917,930-937,943-949,952-960,966-976,984,986,988-1000,1004-1021,1024
+  s_5f12a1d5d16996::t_2477ed4a1cca82 841-842,848-849,855-861,870,872-873,882,887-888,891-892,894-898,900-912,918-929,938-942,950-951,961-965,977-983,985,987,1001-1003,1022-1023
+  s_94aca69f18e275::t_2f5395c2caf0c1 535,1025
+src/compression/simpatico_codegen/src/jit/nvrtc_compiler.cpp
+  s_5f12a1d5d16996::t_f0298b03a6abe7 37-51
+src/exec/external_arrow_binding.hpp
+  s_5f12a1d5d16996::t_1a7879073114d0 5,15
+src/op/scan/external_pin_ingestible.hpp
+  s_5f12a1d5d16996::t_03e3b05e7ace20 1-2,4-6,8-9,16-21,25,28-37,39-42,45-48,52,61-62,65,68-69,72-74,77-78,81-85,91,95-98,101,114,116-117,119-123,131,157-158,168-173
+  s_5f12a1d5d16996::t_1a7879073114d0 10,12
+  s_5f12a1d5d16996::t_76d3b735ed5079 14,99-100,102-108,111-113,115
+  s_5f12a1d5d16996::t_c1e3d98ac8ed48 135-149,151-154
+  s_5f12a1d5d16996::t_2477ed4a1cca82 3,7,11,13,15,22-24,26-27,38,43-44,49-51,53-60,63-64,66-67,70-71,75-76,79-80,86-90,92-94,109-110,118,124-130,156,159-167
+  s_5f12a1d5d16996::t_cf43649cdc67fd 132-134,150,155
+src/op/CMakeLists.txt
+  s_5f12a1d5d16996::t_bc97a23cc16c27 19
+include/sirius/ffi.hpp
+  s_5f12a1d5d16996::t_1a7879073114d0 79-85,181-188
+  s_5f12a1d5d16996::t_bbaed62d0bf0ed 189-190
+src/op/scan/external_pin_info.hpp
+  s_5f12a1d5d16996::t_1a7879073114d0 5
+  s_5f12a1d5d16996::t_03e3b05e7ace20 1-3,6-23
+  s_5f12a1d5d16996::t_2477ed4a1cca82 4
+src/op/scan/native_seekdb_metadata.cpp
+  s_5f12a1d5d16996::t_089a999e53130d 34-35
+  s_5f12a1d5d16996::t_4e16bc89ec5460 1-4,6-7,11-33,36-54,79-131,133-146,148-228,251
+  s_5f12a1d5d16996::t_0dd754112efa60 5,8-10,55-78,132,147
+  s_5f12a1d5d16996::t_203d5b2f0a4ffa 229-250
+src/expression_evaluator/specializations/function.cpp
+  s_94aca69f18e275::t_dce65c8e558563 210,389-409
+  s_94aca69f18e275::t_4d8b88ebbdc65f 375-388,410
+src/exec/result_profile.hpp
+  s_5f12a1d5d16996::t_33070e789730ae 1-53
+src/planner/sirius_plan_get.cpp
+  s_5f12a1d5d16996::t_5988847e41c84b 17
+  s_5f12a1d5d16996::t_1a7879073114d0 455-467
+src/scan_manager/sirius_scan_manager.cpp
+  s_5f12a1d5d16996::t_1a7879073114d0 2734-2738,2740,2754-2758,2798-2800
+  s_5f12a1d5d16996::t_98833bbb8949bb 2739
+  s_5f12a1d5d16996::t_5988847e41c84b 17
+cmake/sirius-test-sources.cmake
+  s_5f12a1d5d16996::t_bc97a23cc16c27 3
+cmake/sirius-substrait.cmake
+  s_94aca69f18e275::t_ebf57ff6a4ee89 9-11
+test/cpp/integration/test_gpu_execution_hugeint.cpp
+  s_94aca69f18e275::t_b97fc6badfa4e6 129-130,134,137-142,144-148
+src/op/scan/native_seekdb_metadata.hpp
+  s_5f12a1d5d16996::t_203d5b2f0a4ffa 62-67
+  s_5f12a1d5d16996::t_4e16bc89ec5460 1-61,68
+patches/substrait-host-compat.patch
+  s_94aca69f18e275::t_a7e5e6b6809c1b 3-10,17,33-100
+src/exec/arrow_result_stream.cpp
+  s_5f12a1d5d16996::t_ceaae02e82f0c6 18,48-50,103,111,113,126-130
+src/op/sirius_physical_result_collector.cpp
+  s_5f12a1d5d16996::t_e6df091cac20ed 19,117-122,140,151-152,213,245-250,252,262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "05ea0fd84d61445088ec91c11b6bfec2225d4114",
+  "prompts": {},
+  "sessions": {
+    "s_5f12a1d5d16996": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19b6c-61ae-7041-936e-1583c2699c92",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    },
+    "s_94aca69f18e275": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19b6c-d356-70e3-b140-9d10f41f58ec",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
