@@ -1,0 +1,21 @@
+src/compression/simpatico_codegen/src/jit/nvrtc_compiler.cpp
+  s_5f12a1d5d16996::t_a40fe810ecf319 37-40
+src/op/scan/arrow/arrow_batch_producer.cpp
+  s_5f12a1d5d16996::t_fe9e49efdfead2 98,101,103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f5acf902d7e55c73511e3ba0a6e8592b9580f389",
+  "prompts": {},
+  "sessions": {
+    "s_5f12a1d5d16996": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19b6c-61ae-7041-936e-1583c2699c92",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
