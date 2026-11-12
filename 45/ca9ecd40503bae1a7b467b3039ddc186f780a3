@@ -1,0 +1,21 @@
+cmake/sirius-substrait.cmake
+  s_5f12a1d5d16996::t_b9e92cc9ff550c 9-11
+patches/substrait-host-compat.patch
+  s_5f12a1d5d16996::t_b4a253d05f1960 10-11,17,56,62,65,70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "45ca9ecd40503bae1a7b467b3039ddc186f780a3",
+  "prompts": {},
+  "sessions": {
+    "s_5f12a1d5d16996": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a19b6c-61ae-7041-936e-1583c2699c92",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
