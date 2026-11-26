@@ -33,6 +33,7 @@
 #include "duckdb/parser/statement/relation_statement.hpp"  // duckdb::RelationStatement
 #include "duckdb/planner/planner.hpp"                      // duckdb::Planner
 #include "exec/arrow_result_stream.hpp"
+#include "exec/context_access.hpp"
 #include "exec/stream_bind_catalog.hpp"   // sirius::exec::stream_bind_catalog
 #include "exec/stream_plan_bindings.hpp"  // sirius::exec::register_stream_source_function
 #include "exec/streaming_fragment.hpp"    // sirius::exec::streaming_fragment, fragment_spec
@@ -776,3 +777,14 @@ void set_transaction_entry_hook(std::function<void()> hook)
 }  // namespace testing
 
 }  // namespace sirius::ffi
+
+void sirius::exec::context_access::run(ffi::Context& context, operation const& run_in_transaction)
+{
+  auto& impl = *context.impl_;
+  sirius::ffi::in_transaction(impl.conn_mutex, *impl.conn, [&] {
+    auto snapshot = impl.object_store.capture();
+    run_in_transaction(*impl.conn, [&](std::string const& plan) {
+      return sirius::ffi::lower_substrait(*impl.conn, plan, *snapshot);
+    });
+  });
+}

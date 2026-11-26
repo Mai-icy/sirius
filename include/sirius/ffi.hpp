@@ -39,6 +39,8 @@
 #define SIRIUS_FFI_EXPORT __attribute__((visibility("default")))
 #endif
 
+namespace sirius::exec { struct context_access; }
+
 namespace sirius::ffi {
 
 class Fragment;
@@ -168,6 +170,7 @@ class SIRIUS_FFI_EXPORT Context {
   explicit Context(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;
 
+  friend struct sirius::exec::context_access;
   friend class Fragment;
   friend SIRIUS_FFI_EXPORT std::unique_ptr<Fragment> make_fragment(Context& context);
   friend SIRIUS_FFI_EXPORT std::unique_ptr<Context> make_context_from_config(

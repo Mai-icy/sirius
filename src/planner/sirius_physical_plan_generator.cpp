@@ -1375,6 +1375,8 @@ void certify_table_scan(duckdb::unique_ptr<sirius::op::sirius_physical_operator>
   auto materializer_kind = sirius::op::scan::materializer_kind::parquet;
   if (entry->kind == sirius::op::scan::source_kind::duckdb_native) {
     materializer_kind = sirius::op::scan::materializer_kind::duckdb_native;
+  } else if (entry->kind == sirius::op::scan::source_kind::stream_source) {
+    materializer_kind = sirius::op::scan::materializer_kind::stream;
   } else if (entry->function_name == "iceberg_scan") {
     materializer_kind = sirius::op::scan::materializer_kind::iceberg;
   }

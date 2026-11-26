@@ -25,6 +25,10 @@
 #include "planner/duckdb_host.hpp"
 #include "sirius_registration.hpp"
 
+#ifdef SIRIUS_HOST_ARROW_CONNECTOR
+#include "source_factory.hpp"
+#endif
+
 #include <dlfcn.h>
 #include <duckdb/catalog/catalog.hpp>
 #include <duckdb/catalog/catalog_entry/duck_table_entry.hpp>
@@ -357,12 +361,16 @@ connector make_sirius_stream_source_connector()
           .certify                    = nullptr};
 }
 
-std::array<connector, 6> const entries{make_seq_scan_connector(),
-                                       make_parquet_scan_connector(),
-                                       make_read_parquet_connector(),
-                                       make_sirius_read_parquet_connector(),
-                                       make_iceberg_scan_connector(),
-                                       make_sirius_stream_source_connector()};
+std::array const entries{make_seq_scan_connector(),
+                         make_parquet_scan_connector(),
+                         make_read_parquet_connector(),
+                         make_sirius_read_parquet_connector(),
+                         make_iceberg_scan_connector(),
+                         make_sirius_stream_source_connector(),
+#ifdef SIRIUS_HOST_ARROW_CONNECTOR
+                         oceanbase::sql::connector::arrow_scan_connector(),
+#endif
+};
 
 duckdb::vector<duckdb::TableFunction> copy_functions(duckdb::TableFunctionSet const& functions)
 {
@@ -485,6 +493,11 @@ duckdb::vector<duckdb::TableFunction> reference_functions(std::string const& nam
   }
   if (name == "sirius_read_parquet") return {duckdb::GetSiriusReadParquetFunction()};
   if (name == "sirius_stream_source") return {exec::get_stream_source_function()};
+#ifdef SIRIUS_HOST_ARROW_CONNECTOR
+  if (name == oceanbase::sql::connector::kArrowScanFunction) {
+    return {oceanbase::sql::connector::arrow_scan_function()};
+  }
+#endif
   // Iceberg is initialized at extension load, never during a planning lookup.
   return {};
 }
