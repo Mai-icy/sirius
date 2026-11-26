@@ -1,0 +1,27 @@
+src/planner/sirius_plan_get.cpp
+  s_f1dc34816960f8::t_abf72984501832 412
+src/exec/stream_bind_catalog.cpp
+  s_f1dc34816960f8::t_abf72984501832 30,33
+src/exec/context_access.hpp
+  s_f1dc34816960f8::t_99c117f13483f5 6
+src/sirius_ffi.cpp
+  s_f1dc34816960f8::t_99c117f13483f5 969
+src/exec/stream_bind_catalog.hpp
+  s_f1dc34816960f8::t_abf72984501832 57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "be99520e6ef8c455efe02c8abeb4ec9eb160bb5d",
+  "prompts": {},
+  "sessions": {
+    "s_f1dc34816960f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210c3-0e20-75b1-b60a-d77a0a9117d6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
