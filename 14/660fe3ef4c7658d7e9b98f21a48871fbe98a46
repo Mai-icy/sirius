@@ -1,0 +1,23 @@
+src/planner/connector_registry.cpp
+  s_f1dc34816960f8::t_f9c751292699c7 364-369,371,373
+src/exec/context_access.hpp
+  s_f1dc34816960f8::t_f9c751292699c7 8-9,11-13
+src/sirius_ffi.cpp
+  s_f1dc34816960f8::t_f9c751292699c7 962,967,969
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "14660fe3ef4c7658d7e9b98f21a48871fbe98a46",
+  "prompts": {},
+  "sessions": {
+    "s_f1dc34816960f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210c3-0e20-75b1-b60a-d77a0a9117d6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
