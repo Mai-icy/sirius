@@ -29,6 +29,7 @@
 #include <cstring>
 #include <limits>
 #include <system_error>
+#include <thread>
 
 namespace sirius::op::scan {
 namespace sm = scan_manager;
@@ -191,7 +192,121 @@ std::shared_ptr<owned_arrow_batch> copy_input(offered_arrow_input const& input,
   array.release    = [](ArrowArray* a) { a->release = nullptr; };
   return std::make_shared<owned_arrow_batch>(schema, array, storage, storage->staging);
 }
+void validate_offered_input(offered_arrow_input const& value,
+                            materialization_program const& program,
+                            arrow_push_limits const& bounds)
+{
+  if (!value.schema || !value.array || !value.owner || !value.retained_bytes ||
+      value.retained_bytes > bounds.max_offered_bytes || value.array->length > bounds.max_rows)
+    throw std::invalid_argument("Arrow offered input exceeds its declared bounds");
+  auto types = validate_arrow_host_flat(*value.schema, *value.array, value.metadata_lengths);
+  if (types.size() != program.input_types->size())
+    throw transparent::arrow_schema_drift_error("Arrow offered input exceeds its declared bounds");
+  if (types != *program.input_types)
+    throw transparent::arrow_schema_drift_error("Arrow offered schema drift");
+  if (copy_size(value, types) > aligned(bounds.max_copy_bytes) ||
+      arrow_import_staging_bytes(*value.array, types) > bounds.staging_bytes)
+    throw std::invalid_argument("Arrow offered input exceeds copy or normalization bounds");
+  for (size_t i = 0; i < types.size(); ++i) {
+    if (types[i].id() != cudf::type_id::DECIMAL128) continue;
+    int precision = 0;
+    std::string_view format(value.schema->children[i]->format);
+    (void)std::from_chars(format.data() + 2, format.data() + format.size(), precision);
+    if (program.decimal_precisions.size() != types.size() ||
+        program.decimal_precisions[i] != precision)
+      throw transparent::arrow_schema_drift_error("Arrow offered decimal precision drift");
+  }
+}
+class query_owner_arrow_producer final : public arrow_batch_producer {
+ public:
+  query_owner_arrow_producer(materialization_program program,
+                             arrow_push_limits bounds,
+                             arrow_pull_next next)
+    : program_(std::move(program)), bounds_(bounds), next_(std::move(next))
+  {
+    if (!next_ || !program_.input_types || program_.arrow_schema || bounds_.max_rows <= 0 ||
+        bounds_.max_rows > std::numeric_limits<cudf::size_type>::max() ||
+        !bounds_.max_offered_bytes || !bounds_.max_copy_bytes || !bounds_.staging_bytes) {
+      throw std::invalid_argument("Invalid owner-thread Arrow reader declaration");
+    }
+    (void)limits();
+  }
+
+  sm::preparation_execution_domain execution_domain() const noexcept override
+  {
+    return sm::preparation_execution_domain::query_owner;
+  }
+
+  arrow_producer_limits limits() const override
+  {
+    return {
+      bounds_.max_rows,
+      {{add(aligned(bounds_.max_copy_bytes), bounds_.staging_bytes), bounds_.max_offered_bytes},
+       0}};
+  }
+
+  void preflight() override { require_owner(); }
+  arrow_readiness readiness() const noexcept override { return arrow_readiness::ready; }
+  void bind_wakeup(sm::preparation_wakeup) override {}
+
+  arrow_production next(admitted_arrow_input admitted, sm::preparation_stop_token stop) override
+  {
+    require_owner();
+    check_stop(stop);
+    if (!next_) return arrow_end_of_stream{};
+    auto input = next_();
+    check_stop(stop);
+    if (!input) return arrow_end_of_stream{};
+    try {
+      validate_offered_input(*input, program_, bounds_);
+      return produced_arrow_input{copy_input(*input, program_, bounds_, std::move(admitted)), {}};
+    } catch (transparent::arrow_schema_drift_error const& error) {
+      throw transparent::classified_execution_error(transparent::late_failure_cause::physical_input,
+                                                    error.what(),
+                                                    transparent::kArrowSchemaDrift);
+    } catch (std::invalid_argument const& error) {
+      throw transparent::classified_execution_error(transparent::late_failure_cause::physical_input,
+                                                    error.what());
+    }
+  }
+
+  void close() override
+  {
+    require_owner();
+    next_ = {};
+  }
+
+  void cancel() noexcept override { cancelled_.store(true); }
+
+ private:
+  void require_owner() const
+  {
+    if (owner_ != std::this_thread::get_id()) {
+      throw std::logic_error("Arrow reader left its query owner thread");
+    }
+  }
+
+  void check_stop(sm::preparation_stop_token const& stop) const
+  {
+    if (stop.stop_requested() || cancelled_.load()) {
+      throw std::system_error(std::make_error_code(std::errc::operation_canceled));
+    }
+  }
+
+  materialization_program program_;
+  arrow_push_limits bounds_;
+  arrow_pull_next next_;
+  std::thread::id const owner_ = std::this_thread::get_id();
+  std::atomic<bool> cancelled_{false};
+};
 }  // namespace
+
+std::shared_ptr<arrow_batch_producer> make_query_owner_arrow_producer(
+  materialization_program program, arrow_push_limits bounds, arrow_pull_next next)
+{
+  return std::make_shared<query_owner_arrow_producer>(std::move(program), bounds, std::move(next));
+}
+
 struct arrow_push_queue::impl {
   materialization_program program;
   arrow_push_limits bounds;
@@ -270,30 +385,6 @@ struct arrow_push_queue::impl {
     if (error || cancelled) return capacity_result::failed;
     if (finished || closed) return capacity_result::closed;
     return capacity_result::available;
-  }
-  void validate(offered_arrow_input const& value) const
-  {
-    if (!value.schema || !value.array || !value.owner || !value.retained_bytes ||
-        value.retained_bytes > bounds.max_offered_bytes || value.array->length > bounds.max_rows)
-      throw std::invalid_argument("Arrow offered input exceeds its declared bounds");
-    auto types = validate_arrow_host_flat(*value.schema, *value.array, value.metadata_lengths);
-    if (types.size() != program.input_types->size())
-      throw transparent::arrow_schema_drift_error(
-        "Arrow offered input exceeds its declared bounds");
-    if (types != *program.input_types)
-      throw transparent::arrow_schema_drift_error("Arrow offered schema drift");
-    if (copy_size(value, types) > aligned(bounds.max_copy_bytes) ||
-        arrow_import_staging_bytes(*value.array, types) > bounds.staging_bytes)
-      throw std::invalid_argument("Arrow offered input exceeds copy or normalization bounds");
-    for (size_t i = 0; i < types.size(); ++i) {
-      if (types[i].id() != cudf::type_id::DECIMAL128) continue;
-      int precision = 0;
-      std::string_view format(value.schema->children[i]->format);
-      (void)std::from_chars(format.data() + 2, format.data() + format.size(), precision);
-      if (program.decimal_precisions.size() != types.size() ||
-          program.decimal_precisions[i] != precision)
-        throw transparent::arrow_schema_drift_error("Arrow offered decimal precision drift");
-    }
   }
 };
 arrow_push_queue::arrow_push_queue(materialization_program p,
@@ -516,7 +607,7 @@ bool arrow_push_queue::offer(offered_arrow_input const& input)
   // Validate before accepting ownership or waiting for capacity. A rejected root
   // remains owned by the caller, but the attempt must still observe physical drift.
   try {
-    impl_->validate(input);
+    validate_offered_input(input, impl_->program, impl_->bounds);
   } catch (transparent::arrow_schema_drift_error const& e) {
     if (auto counters = impl_->counters)
       counters->arrow_schema_drift_refusals.fetch_add(1, std::memory_order_relaxed);

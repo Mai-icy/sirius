@@ -20,6 +20,7 @@
 #include "scan_manager/preparation_ledger.hpp"
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <variant>
 
@@ -93,6 +94,13 @@ struct arrow_push_limits {
   uint64_t max_copy_bytes;
   uint64_t staging_bytes;
 };
+// Pulls a bounded host Arrow batch on the fragment's query thread, then makes
+// an admitted copy before the source is allowed to advance. nullopt means EOS.
+using arrow_pull_next = std::function<std::optional<offered_arrow_input>()>;
+std::shared_ptr<arrow_batch_producer> make_query_owner_arrow_producer(materialization_program,
+                                                                      arrow_push_limits,
+                                                                      arrow_pull_next);
+
 // Waiters must hold no engine resource needed by consumers to return capacity.
 class arrow_push_queue final : public arrow_batch_producer {
   struct impl;
