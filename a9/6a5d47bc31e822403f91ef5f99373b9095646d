@@ -1,0 +1,23 @@
+src/op/scan/arrow/arrow_batch_producer.cpp
+  s_5306ba4fd7e799::t_7c61920048937e 32,195-203,205-226,228-241,246-263,267,270-301,303-306,308-309,610
+  s_5306ba4fd7e799::t_5889990ceb8fc2 204,227,242-245,264-266,268-269,307
+src/op/scan/arrow/arrow_batch_producer.hpp
+  s_5306ba4fd7e799::t_5889990ceb8fc2 100-102
+  s_5306ba4fd7e799::t_7c61920048937e 23,97-99,103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a96a5d47bc31e822403f91ef5f99373b9095646d",
+  "prompts": {},
+  "sessions": {
+    "s_5306ba4fd7e799": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21698-92ef-75e1-b8ab-000d50d2b716",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
