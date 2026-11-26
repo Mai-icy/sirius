@@ -1,0 +1,21 @@
+src/planner/connector_registry.cpp
+  s_f1dc34816960f8::t_2e62c70bdc0e3a 28-31,364-373,496-500
+src/planner/sirius_physical_plan_generator.cpp
+  s_f1dc34816960f8::t_2e62c70bdc0e3a 1284-1285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c08239e9d4d435f0185fe55297050e6f06e9121b",
+  "prompts": {},
+  "sessions": {
+    "s_f1dc34816960f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210c3-0e20-75b1-b60a-d77a0a9117d6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
