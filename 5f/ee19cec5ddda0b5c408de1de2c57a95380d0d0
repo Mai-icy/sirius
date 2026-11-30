@@ -1,0 +1,39 @@
+include/sirius-c/context/seekdb_owner.h
+  s_f1dc34816960f8::t_113b16636872e0 1-180
+src/exec/CMakeLists.txt
+  s_f1dc34816960f8::t_4d38fdec1ba7cb 5-9
+src/exec/seekdb_connector/context.cpp
+  s_f1dc34816960f8::t_3d281efabda99e 1-146
+src/exec/seekdb_connector/context.hpp
+  s_f1dc34816960f8::t_426b177e11ccd5 1-70
+src/exec/seekdb_connector/external_arrow_binding.hpp
+  s_f1dc34816960f8::t_da1042c996e8b9 1-27
+src/exec/seekdb_connector/owner_api.cpp
+  s_f1dc34816960f8::t_8019ee9f93dc3e 1-211
+src/exec/seekdb_connector/owner_plan.cpp
+  s_f1dc34816960f8::t_09bd1593ac1c11 1-436
+src/exec/seekdb_connector/owner_plan.hpp
+  s_f1dc34816960f8::t_05a1010546dd76 1-37
+src/exec/seekdb_connector/source_factory.cpp
+  s_f1dc34816960f8::t_8528afcef1f090 1-277
+src/exec/seekdb_connector/source_factory.hpp
+  s_f1dc34816960f8::t_8a4752fecaf09a 1-41
+src/planner/connector_registry.cpp
+  s_f1dc34816960f8::t_ff80cf8c5f237d 20,367,490-491
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5fee19cec5ddda0b5c408de1de2c57a95380d0d0",
+  "prompts": {},
+  "sessions": {
+    "s_f1dc34816960f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210c3-0e20-75b1-b60a-d77a0a9117d6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
