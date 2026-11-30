@@ -1,0 +1,54 @@
+src/planner/sirius_physical_plan_generator.cpp
+  s_f1dc34816960f8::t_f4474c9a24d405 1378-1379
+src/planner/connector_registry.cpp
+  s_f1dc34816960f8::t_e2abc98c9532d3 361-367,490-492
+  s_f1dc34816960f8::t_1c4f57edd07cb4 20
+src/sirius_ffi.cpp
+  s_f1dc34816960f8::t_5a53ac2b844943 780-781
+  s_f1dc34816960f8::t_a4161dcefaad68 789-790
+  s_f1dc34816960f8::t_4125e8494c2ea3 785
+  s_f1dc34816960f8::t_9093026d7115c4 782-784
+  s_f1dc34816960f8::t_d49be09db9ed36 786-788
+include/sirius/ffi.hpp
+  s_f1dc34816960f8::t_cadc3b73041dea 42-43,173
+src/op/scan/arrow/arrow_batch_producer.cpp
+  s_f1dc34816960f8::t_b33cdd90f2bf8b 205,678-681,720-726
+src/exec/context_access.hpp
+  s_f1dc34816960f8::t_9707ffc0bdd027 1-15
+cmake/patches/substrait-reader.patch
+  s_f1dc34816960f8::t_e8019aaaf84a35 1-137
+include/sirius-c/context/arrow_input.h
+  s_f1dc34816960f8::t_552d52ecb7284a 1-59
+src/CMakeLists.txt
+  s_f1dc34816960f8::t_16c706b52b0743 3-4
+src/c_api/arrow_input.cpp
+  s_f1dc34816960f8::t_7fb76bfb9cc956 1-262
+src/exec/CMakeLists.txt
+  s_f1dc34816960f8::t_f9f015dc9f4293 3-4
+src/exec/arrow_input/context.cpp
+  s_f1dc34816960f8::t_6ea48f3f832be3 1-173
+src/exec/arrow_input/context.hpp
+  s_f1dc34816960f8::t_481901f8e2f9be 1-83
+src/exec/arrow_input/source_factory.hpp
+  s_f1dc34816960f8::t_6e0a4f644978f3 1-52
+test/cpp/exec/arrow_input_fixtures.py
+  s_f1dc34816960f8::t_8973075cf2f9c7 1-63
+test/cpp/exec/test_arrow_input.cpp
+  s_f1dc34816960f8::t_ed7b5ec62478f1 1-245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "67d955e45ba8237a5e326571c9b7958cd07d4dd3",
+  "prompts": {},
+  "sessions": {
+    "s_f1dc34816960f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210c3-0e20-75b1-b60a-d77a0a9117d6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}
