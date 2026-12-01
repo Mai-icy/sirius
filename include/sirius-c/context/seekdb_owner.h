@@ -24,128 +24,24 @@ extern "C" {
 struct ArrowArrayStream;
 struct SiriusOwnerResult;
 
-// Immutable plan views. The host owns every referenced node, array, and string.
-struct SiriusPlanString {
-  const char *data;
-  size_t size;
-};
-
-enum SiriusPlanTypeKind {
-  SIRIUS_TYPE_BOOL,
-  SIRIUS_TYPE_I8,
-  SIRIUS_TYPE_I16,
-  SIRIUS_TYPE_I32,
-  SIRIUS_TYPE_I64,
-  SIRIUS_TYPE_FP32,
-  SIRIUS_TYPE_FP64,
-  SIRIUS_TYPE_DATE,
-  SIRIUS_TYPE_STRING,
-  SIRIUS_TYPE_DECIMAL,
-  SIRIUS_TYPE_NUMBER,
-};
-
-struct SiriusPlanType {
-  enum SiriusPlanTypeKind kind;
-  int32_t precision;
-  int32_t scale;
-};
-
-enum SiriusPlanValueKind {
-  SIRIUS_VALUE_NULL,
-  SIRIUS_VALUE_BOOL,
-  SIRIUS_VALUE_INTEGER,
-  SIRIUS_VALUE_STRING,
-  SIRIUS_VALUE_NUMBER, // Exact numeric text for values outside the signed integer carrier.
-};
-
-struct SiriusPlanValue {
-  enum SiriusPlanValueKind kind;
-  int64_t integer;
-  struct SiriusPlanString text;
-};
-
-enum SiriusPlanFunction {
-  SIRIUS_FN_EQUAL,
-  SIRIUS_FN_NOT_EQUAL,
-  SIRIUS_FN_LT,
-  SIRIUS_FN_LTE,
-  SIRIUS_FN_GT,
-  SIRIUS_FN_GTE,
-  SIRIUS_FN_AND,
-  SIRIUS_FN_OR,
-  SIRIUS_FN_NOT,
-  SIRIUS_FN_IS_NULL,
-  SIRIUS_FN_IS_NOT_NULL,
-  SIRIUS_FN_COUNT,
-  SIRIUS_FN_SUM,
-};
-
-enum SiriusPlanExprKind {
-  SIRIUS_EXPR_FIELD,
-  SIRIUS_EXPR_LITERAL,
-  SIRIUS_EXPR_PARAMETER,
-  SIRIUS_EXPR_CAST,
-  SIRIUS_EXPR_CALL,
-};
-
-struct SiriusPlanExpr;
-struct SiriusPlanExprs {
-  const struct SiriusPlanExpr *items;
-  size_t count;
-};
-
-struct SiriusPlanExpr {
-  enum SiriusPlanExprKind kind;
-  struct SiriusPlanType type;
-  int64_t index; // Field ordinal or parameter index.
-  struct SiriusPlanValue value;
-  enum SiriusPlanFunction function;
-  struct SiriusPlanExprs arguments;
-};
-
-struct SiriusPlanMeasure {
-  enum SiriusPlanFunction function;
-  struct SiriusPlanType type;
-  struct SiriusPlanExprs arguments;
-};
-
-enum SiriusPlanRelationKind {
-  SIRIUS_REL_READ,
-  SIRIUS_REL_FILTER,
-  SIRIUS_REL_PROJECT,
-  SIRIUS_REL_AGGREGATE,
-};
-
-struct SiriusPlanRelation {
-  enum SiriusPlanRelationKind kind;
-  const struct SiriusPlanRelation *input;
-  struct SiriusPlanString table;
-  const struct SiriusPlanString *columns;
-  size_t column_count;
-  // Filter condition, projection list, or grouping keys.
-  struct SiriusPlanExprs expressions;
-  const struct SiriusPlanMeasure *measures;
-  size_t measure_count;
-};
-
 struct SiriusOwnerColumn {
   const char *name;
-  const char *format;
+  const char *format; // Arrow C Data format string.
 };
 
-struct SiriusOwnerTable {
-  const char *name;
+struct SiriusOwnerInput {
+  uint64_t id;
   const struct SiriusOwnerColumn *columns;
   size_t column_count;
 };
 
-// The plan and bound parameters are borrowed for the duration of execute.
+// The bound Substrait plan and input declarations are borrowed during execute.
+// Each named read refers to its input as sirius_stream_<id>.
 struct SiriusOwnerRequest {
-  const struct SiriusPlanRelation *plan;
-  const struct SiriusPlanValue *parameters;
-  size_t parameter_count;
-  const struct SiriusOwnerTable *tables;
-  size_t table_count;
+  const char *plan;
+  size_t plan_size;
+  const struct SiriusOwnerInput *inputs;
+  size_t input_count;
   const char *snapshot;
   size_t output_columns;
   int64_t max_batch_rows;
@@ -153,8 +49,7 @@ struct SiriusOwnerRequest {
   void *source;
   // Called at most once per scan, on the thread that calls execute.
   // The caller keeps its source state alive until execute returns.
-  int (*open_scan)(void *, size_t table, const uint32_t *, size_t,
-                   struct ArrowArrayStream *);
+  int (*open_scan)(void *, uint64_t id, struct ArrowArrayStream *);
 };
 
 struct SiriusOwnerCell {
@@ -173,7 +68,7 @@ struct SiriusOwnerApi {
   void (*release)(struct SiriusOwnerResult *);
 };
 
-const struct SiriusOwnerApi *seekdb_sirius_owner_api_v2(void);
+const struct SiriusOwnerApi *seekdb_sirius_owner_api_v3(void);
 
 #ifdef __cplusplus
 }

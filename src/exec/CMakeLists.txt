@@ -5,5 +5,4 @@ target_sources(
           streaming_fragment.cpp
           seekdb_connector/context.cpp
           seekdb_connector/owner_api.cpp
-          seekdb_connector/owner_plan.cpp
           seekdb_connector/source_factory.cpp)

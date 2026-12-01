@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 #include "context.hpp"
-#include "owner_plan.hpp"
+#include <sirius-c/context/seekdb_owner.h>
 #include "duckdb/common/arrow/arrow.hpp"
 
 #include "duckdb/common/types/data_chunk.hpp"
@@ -68,16 +68,19 @@ std::string duckdb_type(const std::string &format)
   throw std::invalid_argument("Unsupported source Arrow format");
 }
 
-ArrowInput bind_input(const SiriusOwnerRequest &request, const OwnerScan &scan, size_t id)
+ArrowInput bind_input(const SiriusOwnerRequest &request, const SiriusOwnerInput &scan)
 {
-  const auto &table = request.tables[scan.table];
   ArrowInput input;
-  input.id = id;
+  input.id = scan.id;
   input.snapshot_identity = request.snapshot;
   input.max_batch_rows = request.max_batch_rows;
   input.max_batch_bytes = request.max_batch_bytes;
-  for (auto column : scan.columns) {
-    const auto &field = table.columns[column];
+  if (!scan.columns || !scan.column_count || scan.column_count > 64)
+    throw std::invalid_argument("Invalid Arrow scan column declaration");
+  for (size_t i = 0; i < scan.column_count; ++i) {
+    const auto &field = scan.columns[i];
+    if (!field.name || !field.format)
+      throw std::invalid_argument("Missing Arrow column name or format");
     input.names.emplace_back(field.name);
     input.types.push_back(duckdb_type(field.format));
   }
@@ -86,22 +89,21 @@ ArrowInput bind_input(const SiriusOwnerRequest &request, const OwnerScan &scan, 
                 owner = std::this_thread::get_id()]() mutable -> ArrowBatch {
     if (std::this_thread::get_id() != owner)
       throw std::logic_error("Sirius called the seekdb input off its SQL owner thread");
-    // [临时导读] 第一次需要数据时才回调 seekdb，用表和列的下标打开 Arrow 流。
+    // Open the registered stream on first demand, after plan validation.
     if (!stream) {
       stream = std::make_shared<InputStream>();
-      const int status = request.open_scan(request.source, scan.table, scan.columns.data(),
-                                           scan.columns.size(), &stream->stream);
+      const int status = request.open_scan(request.source, scan.id, &stream->stream);
       if (status || !stream->stream.release || !stream->stream.get_schema || !stream->stream.get_next)
         throw std::runtime_error("Cannot open seekdb Arrow input (" + std::to_string(status) + ")");
       if (stream->stream.get_schema(&stream->stream, &stream->schema))
         throw std::runtime_error("Cannot obtain seekdb Arrow input schema");
       const auto &schema = stream->schema;
       if (!schema.release || !schema.format || std::strcmp(schema.format, "+s") ||
-          !schema.children || schema.n_children != static_cast<int64_t>(scan.columns.size()))
+          !schema.children || schema.n_children != static_cast<int64_t>(scan.column_count))
         throw std::invalid_argument("Unexpected seekdb Arrow input schema");
-      for (size_t i = 0; i < scan.columns.size(); ++i) {
+      for (size_t i = 0; i < scan.column_count; ++i) {
         const auto *field = schema.children[i];
-        const auto &expected = request.tables[scan.table].columns[scan.columns[i]];
+        const auto &expected = scan.columns[i];
         if (!field || !field->name || !field->format ||
             std::strcmp(expected.name, field->name) || std::strcmp(expected.format, field->format))
           throw std::invalid_argument("seekdb Arrow input schema disagrees with the plan");
@@ -109,7 +111,6 @@ ArrowInput bind_input(const SiriusOwnerRequest &request, const OwnerScan &scan, 
     }
     auto batch = std::make_shared<Batch>();
     batch->input = stream;
-    // [临时导读] 每次回调取一批数据。返回的 ArrowArray 没有 release 时表示流结束。
     if (stream->stream.get_next(&stream->stream, &batch->array)) {
       const auto message = stream->stream.get_last_error
           ? stream->stream.get_last_error(&stream->stream) : nullptr;
@@ -137,16 +138,18 @@ int execute(const SiriusOwnerRequest *request, SiriusOwnerResult **out,
   if (!error || !capacity) return -1;
   error[0] = '\0';
   try {
-    if (!request || !out || *out || !request->snapshot || !*request->snapshot || !request->open_scan)
+    if (!request || !out || *out || !request->snapshot || !*request->snapshot ||
+        !request->open_scan || !request->plan || !request->plan_size ||
+        request->plan_size > 16 * 1024 * 1024 || !request->inputs ||
+        !request->input_count || request->input_count > 64 ||
+        !request->output_columns || request->output_columns > 1024)
       throw std::invalid_argument("Invalid owner-thread query request");
-    // [临时导读] 读计划树和本次参数，生成 Substrait，并找出扫描要读的表和列。
-    auto plan = encode_owner_plan(*request);
-    // [临时导读] 把每个扫描 ID 和读取回调绑在一起，此时只登记回调。
     std::vector<ArrowInput> inputs;
-    for (size_t id = 0; id < plan.scans.size(); ++id)
-      inputs.push_back(bind_input(*request, plan.scans[id], id));
-    // [临时导读] 把 Substrait 和读取回调一起交给 Sirius，在当前 SQL 线程上进入执行。
-    auto query = context().execute_substrait_arrow(plan.substrait, std::move(inputs));
+    inputs.reserve(request->input_count);
+    for (size_t i = 0; i < request->input_count; ++i)
+      inputs.push_back(bind_input(*request, request->inputs[i]));
+    auto query = context().execute_substrait_arrow(
+        std::string(request->plan, request->plan_size), std::move(inputs));
     if (query->ColumnCount() != request->output_columns)
       throw std::invalid_argument("Sirius result width disagrees with the seekdb query");
     auto result = std::make_unique<SiriusOwnerResult>();
@@ -203,9 +206,9 @@ void release(SiriusOwnerResult *result) { delete result; }
 } // namespace sirius::exec::seekdb_connector
 
 extern "C" __attribute__((visibility("default")))
-const SiriusOwnerApi *seekdb_sirius_owner_api_v2(void)
+const SiriusOwnerApi *seekdb_sirius_owner_api_v3(void)
 {
   using namespace sirius::exec::seekdb_connector;
-  static const SiriusOwnerApi api{2, execute, next, release};
+  static const SiriusOwnerApi api{3, execute, next, release};
   return &api;
 }
