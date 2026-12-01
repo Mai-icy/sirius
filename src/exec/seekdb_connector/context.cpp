@@ -25,6 +25,22 @@ Context::Context(const std::string &config_path)
     : engine_(sirius::ffi::make_context_from_config(config_path)) {
   sirius::exec::context_access::run(*engine_, [&](duckdb::Connection &connection, const auto &) {
     register_arrow_scan(*connection.context->db);
+    // SeekDB rounds decimal division to the declared scale. DuckDB's decimal
+    // division returns DOUBLE, so divide the scaled integers and restore the scale.
+    for (const auto *sql : {
+        R"SQL(CREATE MACRO sirius_decimal_quotient(n, d) AS (
+          n // nullif(d, 0) + CASE
+            WHEN (CASE WHEN n < 0 THEN 0 - (n % nullif(d, 0)) ELSE n % nullif(d, 0) END)
+                 >= (CASE WHEN d < 0 THEN 0 - d ELSE d END) // 2
+                  + (CASE WHEN d < 0 THEN 0 - d ELSE d END) % 2
+            THEN CASE WHEN (n < 0) <> (d < 0) THEN -1 ELSE 1 END
+            ELSE 0 END))SQL",
+        R"SQL(CREATE MACRO sirius_decimal_divide(n, d, np, dp, nf, df, unit, target) AS (
+          cast_to_type(sirius_decimal_quotient(CAST(n * np AS HUGEINT) * CAST(nf AS HUGEINT),
+                                              CAST(d * dp AS HUGEINT) * CAST(df AS HUGEINT)), target) * unit))SQL"}) {
+      auto result = connection.Query(sql);
+      if (result->HasError()) result->ThrowError();
+    }
   });
 }
 Context::~Context() = default;
