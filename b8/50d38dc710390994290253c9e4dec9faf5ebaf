@@ -1,0 +1,19 @@
+src/exec/seekdb_connector/context.cpp
+  s_f1dc34816960f8::t_e6628e17436271 28-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b850d38dc710390994290253c9e4dec9faf5ebaf",
+  "prompts": {},
+  "sessions": {
+    "s_f1dc34816960f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210c3-0e20-75b1-b60a-d77a0a9117d6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
