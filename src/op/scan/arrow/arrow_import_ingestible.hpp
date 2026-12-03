@@ -20,12 +20,26 @@
 #include "op/scan/table_scan/owned_arrow_scan.hpp"
 
 namespace sirius::op::scan {
+struct arrow_table_info final : ingestible_table_info {
+  std::vector<std::string> names;
+  std::string name;
+  std::string checkpoint_identity;
+  std::vector<std::size_t> checkpoint_column_ids;
+  std::span<std::string const> column_names() const override { return names; }
+  std::span<std::string const> file_paths() const override { return {}; }
+  std::string display_name() const override { return name; }
+  bool allows_cached_rows() const override { return !checkpoint_identity.empty(); }
+};
+
 struct arrow_import_binding {
   materialization_program program;
   std::shared_ptr<physical_profile_table> profiles;
   // Retains the original bound read-view evidence; identity is compared by ownership.
   std::shared_ptr<void const> read_identity;
   std::string display_name;
+  // Only trusted readers of an immutable checkpoint may set this identity.
+  std::string checkpoint_identity;
+  std::vector<std::size_t> checkpoint_column_ids;
   std::vector<std::string> column_names;
   std::vector<size_t> output_columns;
   std::shared_ptr<sirius::ast::node const> predicate;
@@ -63,6 +77,7 @@ class arrow_import_ingestible final : public gpu_ingestible {
   std::vector<size_t> materialized_column_order() const override;
   materializer_contract_identity materializer() const;
   bool has_row_filter() const noexcept override;
+  void record_resident_execution(filtered_table&) const override;
   filtered_table materialize_metadata_to_table(
     scan_info const&,
     cucascade::memory::memory_space const&,

@@ -22,6 +22,8 @@ struct external_arrow_binding {
   sirius::op::scan::materialization_program program;
   std::shared_ptr<sirius::op::scan::arrow_batch_producer> producer;
   std::shared_ptr<std::string const> snapshot;
+  std::string checkpoint_identity;
+  std::vector<std::size_t> checkpoint_column_ids;
   bool used = false;
 };
 } // namespace sirius::exec::seekdb_connector

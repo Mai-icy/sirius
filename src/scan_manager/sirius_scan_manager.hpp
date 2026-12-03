@@ -134,6 +134,7 @@ class cache_entry_info {
   std::string catalog_name;                      ///< duckdb identity: catalog (attach alias)
   std::string schema_name;                       ///< duckdb identity: schema
   std::string table_name;                        ///< duckdb identity: table
+  std::string checkpoint_arrow_identity;        ///< immutable external Arrow source
   /// Catalog object id plus storage identity: DROP/CREATE changes the former;
   /// ALTER that rewrites values or column layout changes the latter.
   sirius::duckdb_table_identity table_identity;

@@ -17,38 +17,34 @@
 #include <sirius-c/context/seekdb_owner.h>
 #include "duckdb/common/arrow/arrow.hpp"
 
-#include "duckdb/common/types/data_chunk.hpp"
-#include "duckdb/main/query_result.hpp"
+#include "exec/arrow_result_stream.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
+#include <set>
 #include <string>
 #include <thread>
-
-struct SiriusOwnerResult {
-  duckdb::unique_ptr<duckdb::QueryResult> query;
-  duckdb::unique_ptr<duckdb::DataChunk> chunk;
-  std::vector<std::string> values;
-  size_t position = 0;
-};
 
 namespace sirius::exec::seekdb_connector {
 namespace {
 
+constexpr size_t result_batch_rows = 8192;
+
+struct InputSchema {
+  ArrowSchema schema{};
+  ~InputSchema() { if (schema.release) schema.release(&schema); }
+};
+
 struct InputStream {
   ArrowArrayStream stream{};
-  ArrowSchema schema{};
-  ~InputStream()
-  {
-    if (schema.release) schema.release(&schema);
-    if (stream.release) stream.release(&stream);
-  }
+  std::shared_ptr<InputSchema> schema = std::make_shared<InputSchema>();
+  ~InputStream() { if (stream.release) stream.release(&stream); }
 };
 
 struct Batch {
-  std::shared_ptr<InputStream> input;
+  std::shared_ptr<InputSchema> schema;
   ArrowArray array{};
   ~Batch() { if (array.release) array.release(&array); }
 };
@@ -95,9 +91,9 @@ ArrowInput bind_input(const SiriusOwnerRequest &request, const SiriusOwnerInput 
       const int status = request.open_scan(request.source, scan.id, &stream->stream);
       if (status || !stream->stream.release || !stream->stream.get_schema || !stream->stream.get_next)
         throw std::runtime_error("Cannot open seekdb Arrow input (" + std::to_string(status) + ")");
-      if (stream->stream.get_schema(&stream->stream, &stream->schema))
+      if (stream->stream.get_schema(&stream->stream, &stream->schema->schema))
         throw std::runtime_error("Cannot obtain seekdb Arrow input schema");
-      const auto &schema = stream->schema;
+      const auto &schema = stream->schema->schema;
       if (!schema.release || !schema.format || std::strcmp(schema.format, "+s") ||
           !schema.children || schema.n_children != static_cast<int64_t>(scan.column_count))
         throw std::invalid_argument("Unexpected seekdb Arrow input schema");
@@ -110,14 +106,14 @@ ArrowInput bind_input(const SiriusOwnerRequest &request, const SiriusOwnerInput 
       }
     }
     auto batch = std::make_shared<Batch>();
-    batch->input = stream;
+    batch->schema = stream->schema;
     if (stream->stream.get_next(&stream->stream, &batch->array)) {
       const auto message = stream->stream.get_last_error
           ? stream->stream.get_last_error(&stream->stream) : nullptr;
       throw std::runtime_error(message ? message : "seekdb Arrow reader failed");
     }
     if (!batch->array.release) return {};
-    return {&stream->schema, &batch->array, std::move(batch), request.max_batch_bytes};
+    return {&batch->schema->schema, &batch->array, std::move(batch)};
   };
   return input;
 }
@@ -132,13 +128,52 @@ Context &context()
   return *instance;
 }
 
-int execute(const SiriusOwnerRequest *request, SiriusOwnerResult **out,
-            char *error, size_t capacity) noexcept
+void bind_checkpoint(ArrowInput &input, const SiriusOwnerCheckpoint &checkpoint)
+{
+  if (!checkpoint.database_id || !checkpoint.table_id || !checkpoint.schema_version ||
+      !checkpoint.column_ids)
+    throw std::invalid_argument("Invalid checkpoint Arrow pin identity");
+  input.pin_name = "seekdb_checkpoint:" + std::to_string(checkpoint.database_id) +
+                   ":" + std::to_string(checkpoint.table_id);
+  input.checkpoint_identity = input.pin_name + ":" +
+      std::to_string(checkpoint.schema_version) + ":" + input.snapshot_identity;
+  std::set<std::uint64_t> ids;
+  for (size_t i = 0; i < input.names.size(); ++i) {
+    const auto id = checkpoint.column_ids[i];
+    if (!id || id > SIZE_MAX || !ids.insert(id).second)
+      throw std::invalid_argument("Invalid or repeated Arrow checkpoint column ID");
+    input.checkpoint_column_ids.push_back(static_cast<std::size_t>(id));
+  }
+}
+
+int pin_input(const SiriusOwnerRequest *request, const SiriusOwnerCheckpoint *checkpoint,
+              char *error, size_t capacity) noexcept
 {
   if (!error || !capacity) return -1;
   error[0] = '\0';
   try {
-    if (!request || !out || *out || !request->snapshot || !*request->snapshot ||
+    if (!request || !checkpoint || !request->snapshot || !*request->snapshot ||
+        !request->open_scan || !request->inputs || request->input_count != 1)
+      throw std::invalid_argument("Invalid Arrow checkpoint pin request");
+    auto input = bind_input(*request, request->inputs[0]);
+    bind_checkpoint(input, *checkpoint);
+    context().pin_arrow_input(std::move(input));
+    return 0;
+  } catch (const std::exception &exception) {
+    std::snprintf(error, capacity, "%s", exception.what());
+  } catch (...) {
+    std::snprintf(error, capacity, "Unknown Sirius pin error");
+  }
+  return -1;
+}
+
+int execute_impl(const SiriusOwnerRequest *request, const SiriusOwnerCheckpoint *checkpoints,
+                 ArrowArrayStream *out, char *error, size_t capacity) noexcept
+{
+  if (!error || !capacity) return -1;
+  error[0] = '\0';
+  try {
+    if (!request || !out || out->release || !request->snapshot || !*request->snapshot ||
         !request->open_scan || !request->plan || !request->plan_size ||
         request->plan_size > 16 * 1024 * 1024 || !request->inputs ||
         !request->input_count || request->input_count > 64 ||
@@ -146,16 +181,16 @@ int execute(const SiriusOwnerRequest *request, SiriusOwnerResult **out,
       throw std::invalid_argument("Invalid owner-thread query request");
     std::vector<ArrowInput> inputs;
     inputs.reserve(request->input_count);
-    for (size_t i = 0; i < request->input_count; ++i)
-      inputs.push_back(bind_input(*request, request->inputs[i]));
+    for (size_t i = 0; i < request->input_count; ++i) {
+      auto input = bind_input(*request, request->inputs[i]);
+      if (checkpoints) bind_checkpoint(input, checkpoints[i]);
+      inputs.push_back(std::move(input));
+    }
     auto query = context().execute_substrait_arrow(
         std::string(request->plan, request->plan_size), std::move(inputs));
     if (query->ColumnCount() != request->output_columns)
       throw std::invalid_argument("Sirius result width disagrees with the seekdb query");
-    auto result = std::make_unique<SiriusOwnerResult>();
-    result->query = std::move(query);
-    result->values.resize(request->output_columns);
-    *out = result.release();
+    export_arrow_result(std::move(query), *out, result_batch_rows);
     return 0;
   } catch (const std::exception &exception) {
     std::snprintf(error, capacity, "%s", exception.what());
@@ -165,50 +200,39 @@ int execute(const SiriusOwnerRequest *request, SiriusOwnerResult **out,
   return -1;
 }
 
-int next(SiriusOwnerResult *result, SiriusOwnerCell *cells, size_t width,
-         char *error, size_t capacity) noexcept
+int execute(const SiriusOwnerRequest *request, ArrowArrayStream *out,
+            char *error, size_t capacity) noexcept
 {
-  if (!error || !capacity) return -1;
-  error[0] = '\0';
-  try {
-    if (!result || !cells || result->values.size() != width)
-      throw std::invalid_argument("Invalid Sirius result destination");
-    while (!result->chunk || result->position == result->chunk->size()) {
-      result->chunk = result->query->Fetch();
-      result->position = 0;
-      if (result->query->HasError()) throw std::runtime_error(result->query->GetError());
-      if (!result->chunk) return 0;
-    }
-    for (size_t i = 0; i < width; ++i) {
-      auto value = result->chunk->GetValue(i, result->position);
-      if (value.IsNull()) {
-        cells[i] = {nullptr, 0, 1};
-      } else {
-        auto &text = result->values[i];
-        text = value.type().id() == duckdb::LogicalTypeId::VARCHAR
-            ? value.GetValue<std::string>() : value.ToString();
-        cells[i] = {text.data(), text.size(), 0};
-      }
-    }
-    ++result->position;
-    return 1;
-  } catch (const std::exception &exception) {
-    std::snprintf(error, capacity, "%s", exception.what());
-  } catch (...) {
-    std::snprintf(error, capacity, "Unknown Sirius result error");
-  }
-  return -1;
+  return execute_impl(request, nullptr, out, error, capacity);
 }
-
-void release(SiriusOwnerResult *result) { delete result; }
 
 } // namespace
 } // namespace sirius::exec::seekdb_connector
 
 extern "C" __attribute__((visibility("default")))
-const SiriusOwnerApi *seekdb_sirius_owner_api_v3(void)
+const SiriusOwnerApi *seekdb_sirius_owner_api_v4(void)
 {
   using namespace sirius::exec::seekdb_connector;
-  static const SiriusOwnerApi api{3, execute, next, release};
+  static const SiriusOwnerApi api{4, execute};
   return &api;
+}
+
+extern "C" __attribute__((visibility("default")))
+int seekdb_sirius_owner_execute_checkpoint_v1(
+    const SiriusOwnerRequest *request, const SiriusOwnerCheckpoint *checkpoints,
+    ArrowArrayStream *out, char *error, size_t capacity)
+{
+  if (!checkpoints) {
+    if (error && capacity) std::snprintf(error, capacity, "Missing Arrow checkpoint inputs");
+    return -1;
+  }
+  return sirius::exec::seekdb_connector::execute_impl(request, checkpoints, out, error, capacity);
+}
+
+extern "C" __attribute__((visibility("default")))
+int seekdb_sirius_owner_pin_checkpoint_v1(
+    const SiriusOwnerRequest *request, const SiriusOwnerCheckpoint *checkpoint,
+    char *error, size_t capacity)
+{
+  return sirius::exec::seekdb_connector::pin_input(request, checkpoint, error, capacity);
 }

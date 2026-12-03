@@ -32,14 +32,6 @@ namespace sirius::op::scan {
 namespace scan = sirius::op::scan;
 namespace sm   = scan_manager;
 namespace {
-struct arrow_table_info final : ingestible_table_info {
-  std::vector<std::string> names;
-  std::string name;
-  std::span<std::string const> column_names() const override { return names; }
-  std::span<std::string const> file_paths() const override { return {}; }
-  std::string display_name() const override { return name; }
-  bool allows_cached_rows() const override { return false; }
-};
 struct input_claim {
   std::shared_ptr<sm::preparation_ledger> ledger;
   std::shared_ptr<arrow_input_gate> gate;
@@ -196,6 +188,13 @@ struct arrow_import_ingestible::impl {
     info.profiles    = binding.profiles;
     info.names       = binding.column_names;
     info.name        = binding.display_name;
+    if (!binding.checkpoint_identity.empty() && !binding.predicate) {
+      if (binding.checkpoint_column_ids.size() != info.names.size())
+        throw std::invalid_argument("Arrow checkpoint column IDs disagree with input schema");
+      info.checkpoint_identity = binding.checkpoint_identity;
+      for (auto position : binding.output_columns)
+        info.checkpoint_column_ids.push_back(binding.checkpoint_column_ids.at(position));
+    }
     validator        = std::make_shared<import_validator>(binding, state);
   }
   void check_stop() const
@@ -383,6 +382,7 @@ ingestible_table_info const& arrow_import_ingestible::table_info() const noexcep
 }
 std::vector<size_t> arrow_import_ingestible::materialized_column_order() const
 {
+  if (impl_->info.allows_cached_rows()) return impl_->info.checkpoint_column_ids;
   return impl_->binding.output_columns;
 }
 materializer_contract_identity arrow_import_ingestible::materializer() const
@@ -392,6 +392,24 @@ materializer_contract_identity arrow_import_ingestible::materializer() const
 bool arrow_import_ingestible::has_row_filter() const noexcept
 {
   return bool(impl_->binding.predicate);
+}
+void arrow_import_ingestible::record_resident_execution(filtered_table& input) const
+{
+  if (!impl_->info.allows_cached_rows()) return;
+  auto const& program = impl_->binding.program;
+  scan_execution_record record;
+  record.contract                = program.contract;
+  record.generation              = program.generation;
+  record.producer                = execution_record_producer::arrow_import;
+  record.authoritative           = true;
+  record.logical_schema_complete = true;
+  record.visibility_complete     = true;
+  record.projection_complete     = true;
+  record.whole_static_complete   = true;
+  record.layout                  = program.output_layout;
+  record.layout_width            = program.output_types.size();
+  input.execution                = std::move(record);
+  input.required_visibility      = program.required_visibility;
 }
 scan::filtered_table arrow_import_ingestible::materialize_metadata_to_table(
   scan::scan_info const& input,

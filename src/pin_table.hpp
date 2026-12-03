@@ -310,6 +310,18 @@ host_pin_result materialize_pin_to_host(
   compression_pin_config const& compression,
   pin_materialization_options options = {});
 
+/// Group successive Arrow batches before compression and Host cache publication.
+host_pin_result materialize_pin_to_host(
+  op::scan::gpu_ingestible& ingestible,
+  std::span<cucascade::memory::memory_space* const> gpu_spaces,
+  const std::unordered_map<int, cucascade::memory::memory_space*>& host_space_by_gpu,
+  scan_manager::host_pin_placement& placement,
+  cucascade::io::ioctx& io_ctx,
+  duckdb::vector<duckdb::LogicalType> const& pinned_column_types,
+  compression_pin_config const& compression,
+  pin_materialization_options options,
+  std::size_t arrow_chunk_target_bytes);
+
 /// Drive @p ingestible to completion like @ref materialize_all_batches, optionally
 /// compressing each batch with Simpatico and keeping the compressed payload in GPU
 /// (device) memory. A batch that does not qualify (below the size threshold, or it

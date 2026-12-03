@@ -17,6 +17,7 @@
 #include "duckdb/common/exception.hpp"
 #include "duckdb/main/client_context.hpp"
 #include "duckdb/parser/parsed_data/create_table_function_info.hpp"
+#include "duckdb/storage/statistics/node_statistics.hpp"
 #include "expression/ast/cast.hpp"
 #include "expression/ast/reference.hpp"
 #include "helper/type_conversions.hpp"
@@ -24,6 +25,8 @@
 #include "op/scan/dynamic_filter_merge.hpp"
 #include "op/sirius_physical_table_scan.hpp"
 #include "planner/sirius_plan_projection_utils.hpp"
+#include "scan_manager/sirius_scan_manager.hpp"
+#include "sirius_context.hpp"
 #include "transparent/read_view_registry.hpp"
 
 #include <numeric>
@@ -78,6 +81,23 @@ duckdb::unique_ptr<duckdb::FunctionData> bind_arrow_scan(
 void execute_arrow_on_cpu(duckdb::ClientContext &,
                           duckdb::TableFunctionInput &, duckdb::DataChunk &) {
   throw duckdb::InvalidInputException("seekdb_scan requires a Sirius GPU plan");
+}
+
+duckdb::unique_ptr<duckdb::NodeStatistics> arrow_scan_cardinality(
+    duckdb::ClientContext &context, const duckdb::FunctionData *data) {
+  const auto &identity = data->Cast<arrow_scan_bind_data>().input->source->checkpoint_identity;
+  if (identity.empty()) return nullptr;
+  auto engine = context.registered_state->Get<duckdb::SiriusContext>("sirius_state");
+  if (!engine) return nullptr;
+
+  // A pin covers every row of the checkpoint, even when it stores only some columns.
+  std::optional<duckdb::idx_t> rows;
+  engine->get_scan_manager().visit_pinned_entries([&](std::string_view, const sm::pinned_entry &entry) {
+    if (entry.cache_info.checkpoint_arrow_identity != identity) return true;
+    rows = entry.num_rows;
+    return false;
+  });
+  return rows ? duckdb::make_uniq<duckdb::NodeStatistics>(*rows) : nullptr;
 }
 
 bool verify_arrow_binding(const duckdb::BaseTableFunction &,
@@ -161,6 +181,8 @@ prepare_arrow_scan(table_scan &scan, const sirius::operator_params &,
   binding.read_identity = input;
   binding.profiles = scan.read_views->profiles;
   binding.display_name = kArrowScanFunction;
+  binding.checkpoint_identity = source->checkpoint_identity;
+  binding.checkpoint_column_ids = source->checkpoint_column_ids;
   binding.column_names = input->names;
   binding.output_columns = output_columns(scan);
   binding.program.output_types.clear();
@@ -193,20 +215,21 @@ lower_arrow_scan(table_scan &scan, const sirius::operator_params &params,
                  duckdb::ClientContext &context,
                  scans::dynamic_filter_apply_mode mode) {
   auto logical_types = scan.types;
-  bool normalize_decimal = false;
-  for (auto &type : scan.types) {
+  std::vector<std::size_t> normalized_columns;
+  for (std::size_t column = 0; column < scan.types.size(); ++column) {
+    auto &type = scan.types[column];
     if (type.is_decimal() && type.decimal_precision() <= 18) {
       type = sirius::logical_type::make_decimal(38, type.decimal_scale());
-      normalize_decimal = true;
+      normalized_columns.push_back(column);
     }
   }
-  // Keep dynamic masks off the raw DECIMAL128 carrier. SQL predicates above
-  // this scan still see the original logical type after the cast below.
-  if (normalize_decimal)
-    scan.sirius_dynamic_filters.reset();
+  // Skip masks on widened decimals conservatively. Unchanged join keys can
+  // still use the dynamic filters already registered for this scan.
+  if (scan.sirius_dynamic_filters && !normalized_columns.empty())
+    scan.sirius_dynamic_filters->ignore_columns(normalized_columns);
   auto leaf = sirius::planner::lower_prepared_scan(
       std::move(scan.prepared_ingestible), scan, params, context, mode);
-  if (!normalize_decimal)
+  if (normalized_columns.empty())
     return leaf;
 
   duckdb::vector<std::unique_ptr<sirius::ast::node>> expressions;
@@ -229,6 +252,7 @@ duckdb::TableFunction arrow_scan_function() {
   duckdb::TableFunction function(kArrowScanFunction, {duckdb::LogicalType::BIGINT},
                                  execute_arrow_on_cpu, bind_arrow_scan);
   function.projection_pushdown = true;
+  function.cardinality = arrow_scan_cardinality;
   return function;
 }
 

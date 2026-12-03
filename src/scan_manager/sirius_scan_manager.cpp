@@ -16,6 +16,8 @@
 
 #include "scan_manager/sirius_scan_manager.hpp"
 
+#include "op/scan/arrow/arrow_import_ingestible.hpp"
+
 #include "compression/decompression_pushdown_policy.hpp"
 #include "cudf/cudf_utils.hpp"
 #include "data/data_batch_utils.hpp"
@@ -2991,6 +2993,11 @@ cache_entry_info cache_entry_info::from(const op::scan::ingestible_table_info& i
     ci.table_identity = d->table_identity;
     ci.column_ids     = d->column_ids;
     ci.names          = aligned_column_names(d->names, d->column_ids);
+  } else if (auto const* a = dynamic_cast<op::scan::arrow_table_info const*>(&info);
+             a && a->allows_cached_rows()) {
+    ci.checkpoint_arrow_identity = a->checkpoint_identity;
+    ci.names = a->names;
+    for (auto column_id : a->checkpoint_column_ids) ci.column_ids.emplace_back(column_id);
   }
   return ci;
 }
@@ -3005,6 +3012,13 @@ std::vector<std::size_t> cache_entry_info::can_serve_with_columns(
   // The adapter owns visibility semantics.  A source with deletes, overlays,
   // or other row-level state absent from the pinned entry vetoes reuse here.
   if (!other.allows_cached_rows()) return {};
+  if (auto const* a = dynamic_cast<op::scan::arrow_table_info const*>(&other)) {
+    if (checkpoint_arrow_identity != a->checkpoint_identity) return {};
+    duckdb::vector<duckdb::ColumnIndex> requested;
+    requested.reserve(a->checkpoint_column_ids.size());
+    for (auto column_id : a->checkpoint_column_ids) requested.emplace_back(column_id);
+    return column_projection_for(requested);
+  }
   if (auto const* p = dynamic_cast<op::scan::parquet_ingestible_table_info const*>(&other)) {
     // Cached parquet batches have no per-row file provenance.
     if (p->has_requested_user_virtual_columns()) { return {}; }
@@ -3044,6 +3058,9 @@ bool cache_entry_info::matches_duckdb_table(std::string_view catalog,
 
 bool cache_entry_info::same_source_as(const cache_entry_info& other) const
 {
+  if (!checkpoint_arrow_identity.empty() || !other.checkpoint_arrow_identity.empty()) {
+    return checkpoint_arrow_identity == other.checkpoint_arrow_identity;
+  }
   // A DuckDB entry never matches a parquet entry.
   if (!table_name.empty() || !other.table_name.empty()) {
     return matches_duckdb_table(

@@ -16,6 +16,8 @@
 
 #include "pin_table.hpp"
 
+#include "op/scan/arrow/arrow_import_ingestible.hpp"
+
 #include "compression/compressed_representation.hpp"
 #include "compression/device_compressed_blob.hpp"
 #include "compression/spill_compression.hpp"
@@ -34,6 +36,7 @@
 #include "scan_manager/round_robin_strategy.hpp"
 #include "telemetry/nvtx.hpp"
 
+#include <cudf/concatenate.hpp>
 #include <cudf/table/table.hpp>
 
 #include <rmm/cuda_device.hpp>
@@ -195,7 +198,8 @@ std::vector<late_mat::unique_verdict> materialize_pin_batches(
   duckdb::vector<duckdb::LogicalType> const& pinned_column_types,
   pin_materialization_options options,
   const pin_batch_sink& on_batch,
-  std::function<int()> select_device = {})
+  std::function<int()> select_device = {},
+  std::size_t arrow_chunk_target_bytes = 0)
 {
   if (gpu_spaces.empty()) {
     throw std::invalid_argument("[materialize_pin_batches] gpu_spaces must be non-empty");
@@ -272,25 +276,15 @@ std::vector<late_mat::unique_verdict> materialize_pin_batches(
     SIRIUS_LOG_DEBUG("[late-mat] pin-time exact uniqueness check abandoned: {}", why);
   };
 
-  // Materialize one coalesced batch into a GPU-resident cudf::table and hand it to on_batch
-  // together with its GPU placement and decode stream. There is no downstream scan operator, so the
-  // unfiltered table is delivered to the sink directly. The device guard stays in scope across
-  // the on_batch call, so the sink runs on the correct device.
-  auto handle_batch = [&](std::unique_ptr<op::scan::scan_info> batch) {
-    if (!batch) { return; }
-    int const gpu_id =
-      select_device
-        ? select_device()
-        : placement.get_next_gpu(/*pipeline_id=*/0, /*data=*/nullptr, /*hint=*/{}).value();
-    auto* target = space_by_device.at(gpu_id);
-    rmm::cuda_set_device_raii device_guard{rmm::cuda_device_id{gpu_id}};
-    // Borrow a real (non-default) stream from the target's runtime stream pool: the
-    // duckdb-native decoder's cudaMemcpyBatchAsync rejects the legacy default
-    // stream. The manager retains the pool until pinned data is retired, so the
-    // materialized buffers' deallocation stream stays valid after this call.
-    auto stream_lease = sirius::memory::runtime_stream_pool::acquire(*target);
-    auto stream       = stream_lease.get();
+  auto next_pin_device = [&] {
+    return select_device
+             ? select_device()
+             : placement.get_next_gpu(/*pipeline_id=*/0, /*data=*/nullptr, /*hint=*/{}).value();
+  };
 
+  auto decode_batch = [&](op::scan::scan_info const& batch,
+                          cucascade::memory::memory_space& target,
+                          ::cuda::stream_ref stream) {
     // A pin caches the table UNFILTERED: it has no row filter (no WHERE), and the
     // ingestible's projection_ids are identity into column_ids, so the reader already
     // emits exactly the pinned columns in column_ids order. materialize_metadata_to_table
@@ -301,11 +295,11 @@ std::vector<late_mat::unique_verdict> materialize_pin_batches(
     // The optional uniqueness copies retained so far share this memory space, so if the decode runs
     // out of memory they are given back and the decode runs once more. A decode stores nothing
     // when it fails, so repeating it is safe; the proofs those copies were for stay UNKNOWN.
-    auto tbl = late_mat::retry_after_releasing_optional(
+    return late_mat::retry_after_releasing_optional(
       [&] {
         auto materialized = ingestible.materialize_metadata_to_table(
-          *batch, *target, stream, false, nullptr, options.expression_policy);
-        return materialized.table.release(stream, target->get_default_allocator());
+          batch, target, stream, false, nullptr, options.expression_policy);
+        return materialized.table.release(stream, target.get_default_allocator());
       },
       [&] {
         if (exact_total_bytes == 0) { return false; }
@@ -319,9 +313,12 @@ std::vector<late_mat::unique_verdict> materialize_pin_batches(
         abandon_exact("the required decode ran out of memory");
         return true;
       });
-    auto const chunk_rows = static_cast<std::size_t>(tbl->num_rows());
-    validate_duckdb_pin_chunk(*batch, chunk_rows, rows_materialized);
-    rows_materialized += chunk_rows;
+  };
+
+  auto store_batch = [&](std::unique_ptr<cudf::table> tbl,
+                         cucascade::memory::memory_space* target,
+                         ::cuda::stream_ref stream) {
+    int const gpu_id = target->get_device_id();
     // Zone-map capture, while the decode device guard + stream are active and the
     // GPU table is alive. The scalar downloads inside are synchronous, so the
     // capture is complete before the sink converts or frees the table. Clean
@@ -476,14 +473,87 @@ std::vector<late_mat::unique_verdict> materialize_pin_batches(
     on_batch(std::move(tbl), target, stream, std::move(column_storage), std::move(chunk_stats));
   };
 
-  while (!ingestible.has_processed_all_metadata()) {
-    // A pin reads its fixed ingestible on the one ioctx it was given; route every file to it.
-    auto task = ingestible.next_split_provider([io_ctx_sp](std::string_view) { return io_ctx_sp; });
-    if (!task) { continue; }
-    auto info = task({});
-    if (!info) { continue; }
-    for (auto& b : coalescer->push(std::move(info))) {
-      handle_batch(std::move(b));
+  auto handle_batch = [&](std::unique_ptr<op::scan::scan_info> batch) {
+    if (!batch) { return; }
+    int const gpu_id = next_pin_device();
+    auto* target = space_by_device.at(gpu_id);
+    rmm::cuda_set_device_raii device_guard{rmm::cuda_device_id{gpu_id}};
+    // The DuckDB decoder needs a non-default stream for cudaMemcpyBatchAsync.
+    auto stream_lease = sirius::memory::runtime_stream_pool::acquire(*target);
+    auto stream = stream_lease.get();
+    auto tbl = decode_batch(*batch, *target, stream);
+    auto const chunk_rows = static_cast<std::size_t>(tbl->num_rows());
+    validate_duckdb_pin_chunk(*batch, chunk_rows, rows_materialized);
+    rows_materialized += chunk_rows;
+    store_batch(std::move(tbl), target, stream);
+  };
+
+  if (auto* arrow = dynamic_cast<op::scan::arrow_import_ingestible*>(&ingestible)) {
+    if (!arrow->table_info().allows_cached_rows())
+      throw std::invalid_argument("pinning Arrow requires an immutable checkpoint");
+    arrow->preflight_for_query();
+    // The synchronous owner reader reserves one batch and retires it before
+    // claiming another. Pending here would leave nobody to make progress.
+    constexpr std::size_t arrow_chunk_target_rows = 4 * 1024 * 1024;
+    auto next_batch = [&]() -> std::unique_ptr<op::scan::scan_info> {
+      for (;;) {
+        auto claim = arrow->try_claim_split({});
+        if (std::holds_alternative<scan_manager::preparation_exhausted>(claim)) return {};
+        auto* job = std::get_if<op::scan::gpu_ingestible::metadata_job>(&claim);
+        if (!job) throw std::logic_error("checkpoint Arrow pin made no preparation progress");
+        if (auto batch = job->run({})) return batch;
+      }
+    };
+    while (auto batch = next_batch()) {
+      if (arrow_chunk_target_bytes == 0) {
+        handle_batch(std::move(batch));
+        continue;
+      }
+      int const gpu_id = next_pin_device();
+      auto* target = space_by_device.at(gpu_id);
+      rmm::cuda_set_device_raii device_guard{rmm::cuda_device_id{gpu_id}};
+      auto stream_lease = sirius::memory::runtime_stream_pool::acquire(*target);
+      auto stream = stream_lease.get();
+
+      std::vector<std::unique_ptr<cudf::table>> tables;
+      std::size_t bytes = 0;
+      std::size_t rows = 0;
+      do {
+        auto tbl = decode_batch(*batch, *target, stream);
+        batch.reset();  // Return the Arrow credit before claiming the next batch.
+        if (tbl->num_rows() == 0) continue;
+        bytes += tbl->alloc_size();
+        rows += static_cast<std::size_t>(tbl->num_rows());
+        tables.push_back(std::move(tbl));
+      } while (bytes < arrow_chunk_target_bytes && rows < arrow_chunk_target_rows &&
+               (batch = next_batch()));
+
+      if (tables.empty()) continue;
+      if (rows > static_cast<std::size_t>(std::numeric_limits<cudf::size_type>::max())) {
+        throw std::length_error("Coalesced Arrow pin chunk exceeds the cuDF row limit");
+      }
+      std::unique_ptr<cudf::table> chunk;
+      if (tables.size() == 1) {
+        chunk = std::move(tables.front());
+      } else {
+        std::vector<cudf::table_view> views;
+        views.reserve(tables.size());
+        for (auto const& table : tables) views.push_back(table->view());
+        chunk = cudf::concatenate(views, stream, target->get_default_allocator());
+      }
+      tables.clear();
+      store_batch(std::move(chunk), target, stream);
+    }
+  } else {
+    while (!ingestible.has_processed_all_metadata()) {
+      // A pin reads its fixed ingestible on the one ioctx it was given; route every file to it.
+      auto task = ingestible.next_split_provider([io_ctx_sp](std::string_view) { return io_ctx_sp; });
+      if (!task) { continue; }
+      auto info = task({});
+      if (!info) { continue; }
+      for (auto& b : coalescer->push(std::move(info))) {
+        handle_batch(std::move(b));
+      }
     }
   }
   for (auto& b : coalescer->flush()) {
@@ -763,6 +833,28 @@ host_pin_result materialize_pin_to_host(
   compression_pin_config const& compression,
   pin_materialization_options options)
 {
+  return materialize_pin_to_host(ingestible,
+                                 gpu_spaces,
+                                 host_space_by_gpu,
+                                 placement,
+                                 io_ctx,
+                                 pinned_column_types,
+                                 compression,
+                                 std::move(options),
+                                 0);
+}
+
+host_pin_result materialize_pin_to_host(
+  op::scan::gpu_ingestible& ingestible,
+  std::span<cucascade::memory::memory_space* const> gpu_spaces,
+  const std::unordered_map<int, cucascade::memory::memory_space*>& host_space_by_gpu,
+  scan_manager::host_pin_placement& placement,
+  cucascade::io::ioctx& io_ctx,
+  duckdb::vector<duckdb::LogicalType> const& pinned_column_types,
+  compression_pin_config const& compression,
+  pin_materialization_options options,
+  std::size_t arrow_chunk_target_bytes)
+{
   auto& registry = converter_registry::get();
   host_pin_result out;
   bool compression_failed = false;
@@ -874,7 +966,8 @@ host_pin_result materialize_pin_to_host(
         out.chunks.emplace_back(std::move(host_repr));
       }
     },
-    [&placement, &device_order] { return placement.next_gpu(device_order); });
+    [&placement, &device_order] { return placement.next_gpu(device_order); },
+    arrow_chunk_target_bytes);
 
   {
     std::size_t compressed_count = 0;

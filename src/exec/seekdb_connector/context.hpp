@@ -28,13 +28,12 @@ namespace sirius::ffi { class Context; }
 namespace sirius::exec::seekdb_connector {
 /// An immutable Arrow C Data record batch supplied by a host database. Pointers
 /// address ArrowSchema / ArrowArray; owner retains their complete backing and
-/// is released on the SQL owner thread after the bounded copy. Metadata must be absent.
+/// may be released by an import worker. Metadata must be absent.
 /// An empty owner denotes end of input (a zero-row batch is still a batch).
 struct ArrowBatch {
   const ArrowSchema *schema = nullptr;
   const ArrowArray *array = nullptr;
   std::shared_ptr<void> owner;
-  std::uint64_t retained_bytes = 0;
 };
 
 /// A single-use, snapshot-bound input. The host must keep its read transaction
@@ -47,6 +46,9 @@ struct ArrowInput {
   std::vector<std::string> names;
   std::vector<std::string> types;
   std::string snapshot_identity;
+  std::string checkpoint_identity;
+  std::string pin_name;
+  std::vector<std::size_t> checkpoint_column_ids;
   std::int64_t max_batch_rows = 65536;
   std::uint64_t max_batch_bytes = 16 * 1024 * 1024;
   /// Read on the seekdb SQL thread, after planning and input admission.
@@ -58,6 +60,7 @@ class Context {
 public:
   explicit Context(const std::string &config_path);
   ~Context();
+  void pin_arrow_input(ArrowInput input);
   Context(const Context &) = delete;
   Context &operator=(const Context &) = delete;
   /// Execute on the SQL owner thread and return a materialized result.

@@ -104,11 +104,13 @@ std::shared_ptr<owned_arrow_batch> copy_input(offered_arrow_input const& input,
                                  copy_bytes,
                                  limits.staging_bytes);
   size_t cursor = 0;
-  auto alloc    = [&](uint64_t bytes) -> std::byte* {
+  auto alloc    = [&](uint64_t bytes, bool overwrite_payload = false) -> std::byte* {
     auto n = aligned(bytes);
     if (n > copy_bytes - cursor) throw std::invalid_argument("Arrow copy exceeds declared bound");
     auto* result = storage->block.data() + cursor;
-    std::memset(result, 0, n);
+    // Payloads copied in full only need their alignment padding cleared.
+    auto clear_from = overwrite_payload ? bytes : 0;
+    if (clear_from < n) std::memset(result + clear_from, 0, n - clear_from);
     cursor += n;
     return result;
   };
@@ -150,7 +152,7 @@ std::shared_ptr<owned_arrow_batch> copy_input(offered_arrow_input const& input,
       auto* offsets = alloc((rows + 1) * original.width());
       auto first    = rows ? original[begin] : 0;
       auto bytes    = rows ? detail::arrow_string_window_size(first, original[begin + rows]) : 0;
-      auto* chars   = alloc(bytes);
+      auto* chars   = alloc(bytes, true);
       if (bytes)
         std::memcpy(chars, static_cast<std::byte const*>(source.buffers[2]) + first, bytes);
       for (uint64_t row = 0; rows && row <= rows; ++row) {
@@ -171,7 +173,7 @@ std::shared_ptr<owned_arrow_batch> copy_input(offered_arrow_input const& input,
       column->buffers[1] = bits;
     } else {
       auto width   = cudf::size_of(types[i]);
-      auto* values = alloc(rows * width);
+      auto* values = alloc(rows * width, true);
       if (rows)
         std::memcpy(
           values, static_cast<std::byte const*>(source.buffers[1]) + begin * width, rows * width);
