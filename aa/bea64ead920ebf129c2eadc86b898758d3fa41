@@ -1,0 +1,62 @@
+src/exec/seekdb_connector/context.cpp
+  s_f1dc34816960f8::t_f76de0c0a2d6e2 209-212,220-222
+  s_f1dc34816960f8::t_71be7094ab6528 29,84,110-111,114,130,132,204-206,251,290,294,302
+  s_f1dc34816960f8::t_d6e8c2807dc7f1 26-28,32,41,46,54,56,59-60,88,102-109,112-113,115-129,131,133-189,202,208,214-218,253,255
+  s_f1dc34816960f8::t_dae8a53293c782 90,92-96
+  s_f1dc34816960f8::t_fd231a9e32d504 34,97-98
+  s_f1dc34816960f8::t_65f87912060480 91
+  s_5306ba4fd7e799::t_4f14e62f48a15d 19-24,30,37-40,42-45,47-53,55,57-58,61-83,85-87,89,99-101,190-201,203,207,213,219,223-226,252,254,256-258,264-267,282-284,286-288,291-292,296,300-301
+src/exec/seekdb_connector/owner_api.cpp
+  s_f1dc34816960f8::t_dae8a53293c782 35-39,42-43,47,94,96,109,116
+  s_f1dc34816960f8::t_824c8139777b5e 33-34
+src/exec/seekdb_connector/source_factory.cpp
+  s_f1dc34816960f8::t_c979161c9c5b06 218-220,223,226-229,232
+  s_f1dc34816960f8::t_a96efa13c1db7f 20,28-29,86-102,255
+  s_5306ba4fd7e799::t_fed0f3395c8119 184-185
+src/pin_table.cpp
+  s_f1dc34816960f8::t_74423a366968b3 497,528-529
+  s_f1dc34816960f8::t_f76de0c0a2d6e2 39,201-202,279-283,285-287,298,301-302,316-321,476-489,498-527,530-556,835-856,969-970
+  s_f1dc34816960f8::t_0ebd37c9be143e 490-492,494-496
+src/exec/seekdb_connector/context.hpp
+  s_f1dc34816960f8::t_dae8a53293c782 31
+src/pin_table.hpp
+  s_f1dc34816960f8::t_f76de0c0a2d6e2 313-324
+include/sirius-c/context/seekdb_owner.h
+  s_5306ba4fd7e799::t_ac6b6463129878 56-69,72-79
+src/exec/seekdb_connector/external_arrow_binding.hpp
+  s_5306ba4fd7e799::t_2e1274d24c8f21 25-26
+src/op/scan/arrow/arrow_batch_producer.cpp
+  s_5306ba4fd7e799::t_1ebf042747405d 107,111-113,155,176
+src/op/scan/arrow/arrow_import_ingestible.cpp
+  s_5306ba4fd7e799::t_d9437190f37cb3 191-197,385,396-413
+src/op/scan/arrow/arrow_import_ingestible.hpp
+  s_5306ba4fd7e799::t_c5a09ecdf40d34 23-33,40-42,80
+src/scan_manager/sirius_scan_manager.cpp
+  s_5306ba4fd7e799::t_efa8810ece89e1 19-20,2996-3000,3015-3021,3061-3063
+src/scan_manager/sirius_scan_manager.hpp
+  s_5306ba4fd7e799::t_a0a71fe74b6a52 137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "aabea64ead920ebf129c2eadc86b898758d3fa41",
+  "prompts": {},
+  "sessions": {
+    "s_5306ba4fd7e799": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21698-92ef-75e1-b8ab-000d50d2b716",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    },
+    "s_f1dc34816960f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210c3-0e20-75b1-b60a-d77a0a9117d6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
