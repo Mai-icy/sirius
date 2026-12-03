@@ -167,8 +167,8 @@ int pin_input(const SiriusOwnerRequest *request, const SiriusOwnerCheckpoint *ch
   return -1;
 }
 
-int execute_impl(const SiriusOwnerRequest *request, const SiriusOwnerCheckpoint *checkpoints,
-                 ArrowArrayStream *out, char *error, size_t capacity) noexcept
+int execute(const SiriusOwnerRequest *request, const SiriusOwnerCheckpoint *checkpoints,
+            ArrowArrayStream *out, char *error, size_t capacity) noexcept
 {
   if (!error || !capacity) return -1;
   error[0] = '\0';
@@ -200,33 +200,15 @@ int execute_impl(const SiriusOwnerRequest *request, const SiriusOwnerCheckpoint 
   return -1;
 }
 
-int execute(const SiriusOwnerRequest *request, ArrowArrayStream *out,
-            char *error, size_t capacity) noexcept
-{
-  return execute_impl(request, nullptr, out, error, capacity);
-}
-
 } // namespace
 } // namespace sirius::exec::seekdb_connector
 
 extern "C" __attribute__((visibility("default")))
-const SiriusOwnerApi *seekdb_sirius_owner_api_v4(void)
+const SiriusOwnerApi *seekdb_sirius_owner_api_v5(void)
 {
   using namespace sirius::exec::seekdb_connector;
-  static const SiriusOwnerApi api{4, execute};
+  static const SiriusOwnerApi api{5, execute};
   return &api;
-}
-
-extern "C" __attribute__((visibility("default")))
-int seekdb_sirius_owner_execute_checkpoint_v1(
-    const SiriusOwnerRequest *request, const SiriusOwnerCheckpoint *checkpoints,
-    ArrowArrayStream *out, char *error, size_t capacity)
-{
-  if (!checkpoints) {
-    if (error && capacity) std::snprintf(error, capacity, "Missing Arrow checkpoint inputs");
-    return -1;
-  }
-  return sirius::exec::seekdb_connector::execute_impl(request, checkpoints, out, error, capacity);
 }
 
 extern "C" __attribute__((visibility("default")))

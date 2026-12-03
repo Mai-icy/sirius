@@ -22,6 +22,7 @@ extern "C" {
 #endif
 
 struct ArrowArrayStream;
+struct SiriusOwnerCheckpoint;
 
 struct SiriusOwnerColumn {
   const char *name;
@@ -53,13 +54,15 @@ struct SiriusOwnerRequest {
 
 struct SiriusOwnerApi {
   uint32_t version;
+  // Pass checkpoint identities in request input order, or NULL for live inputs.
   // Pass an initialized, empty stream. On success it owns the materialized
   // query result and the caller must release it using the Arrow C Stream ABI.
-  int (*execute)(const struct SiriusOwnerRequest *, struct ArrowArrayStream *,
+  int (*execute)(const struct SiriusOwnerRequest *,
+                 const struct SiriusOwnerCheckpoint *, struct ArrowArrayStream *,
                  char *error, size_t error_capacity);
 };
 
-const struct SiriusOwnerApi *seekdb_sirius_owner_api_v4(void);
+const struct SiriusOwnerApi *seekdb_sirius_owner_api_v5(void);
 
 // Frozen table identity and stable column IDs in request input order.
 struct SiriusOwnerCheckpoint {
@@ -68,10 +71,6 @@ struct SiriusOwnerCheckpoint {
   uint64_t schema_version;
   const uint64_t *column_ids;
 };
-
-int seekdb_sirius_owner_execute_checkpoint_v1(
-    const struct SiriusOwnerRequest *, const struct SiriusOwnerCheckpoint *,
-    struct ArrowArrayStream *, char *, size_t);
 
 // Pin one unfiltered checkpoint input. The request has no plan or output.
 int seekdb_sirius_owner_pin_checkpoint_v1(
