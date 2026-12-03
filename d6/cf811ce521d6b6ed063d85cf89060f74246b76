@@ -1,0 +1,21 @@
+include/sirius-c/context/seekdb_owner.h
+  s_5306ba4fd7e799::t_4735eab5f84729 25,57,60-61,65
+src/exec/seekdb_connector/owner_api.cpp
+  s_5306ba4fd7e799::t_65378b7b712538 170-171,207,210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d6cf811ce521d6b6ed063d85cf89060f74246b76",
+  "prompts": {},
+  "sessions": {
+    "s_5306ba4fd7e799": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21698-92ef-75e1-b8ab-000d50d2b716",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Maiicy <Maiicy@foxmail.com>"
+    }
+  }
+}
